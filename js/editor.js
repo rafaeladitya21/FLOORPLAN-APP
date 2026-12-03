@@ -23,6 +23,9 @@ const normDeg = a => ((a % 360) + 540) % 360 - 180;
 const ACC = '#F5A524', INK = '#0B0B0B', PAPER = '#FFFFFF';
 const SNAP = 10;
 const SENSORS = { s35: { name: 'Super 35', w: 24.89 }, ff: { name: 'Full Frame', w: 36 }, m43: { name: 'Micro 4/3', w: 17.3 } };
+// Bodi kamera: [nama, sensor, label singkat]. 'generic' = ikon kamera lama.
+const BODIES = { fx30: ['Sony FX30', 's35', 'FX30'], fx3: ['Sony FX3', 'ff', 'FX3'], generic: ['Kamera umum', null, ''] };
+const bodyOf = it => BODIES[it.body] ? it.body : 'fx30';
 const sensorW = sn => (SENSORS[sn] || SENSORS.s35).w;
 const fovOf = (f, sn) => deg(2 * Math.atan(sensorW(sn) / (2 * f)));
 // Warna kerucut kamera menurut sudut pandang horizontal (lensa + sensor)
@@ -132,7 +135,7 @@ const LIB = [
   ]},
   { cat: 'Properti: Kantor', items: [
     { name: 'Meja Kerja', shape: 'desk', w: 140, h: 70 },
-    { name: 'Kursi Kantor', shape: 'chair', w: 55, h: 55 },
+    { name: 'Kursi Kantor', shape: 'officechair', w: 62, h: 62 },
     { name: 'Meja Rapat', shape: 'table', w: 240, h: 110 },
     { name: 'Lemari Arsip', shape: 'cabinet', w: 90, h: 45 },
     { name: 'Rak Buku', shape: 'shelf', w: 100, h: 35 },
@@ -309,17 +312,47 @@ function movedProps(o, dx, dy) {
 // ============ Snap ============
 const useSnap = e => st.snap && !(e && e.altKey);
 const sn = v => Math.round(v / SNAP) * SNAP;
-function snapP(p, e) {
-  if (!useSnap(e)) return { x: r1(p.x), y: r1(p.y) };
-  const tol = 10 / V.z;
-  let best = null, bd = tol;
+// Titik pojok yang bisa "mengunci": pojok dalam, tengah & luar dinding/ruangan.
+function snapTargets(skip) {
+  const pts = [];
   for (const it of scene().items) {
-    let pts = [];
-    if (it.type === 'wall') pts = [{ x: it.x1, y: it.y1 }, { x: it.x2, y: it.y2 }];
-    else if (it.type === 'room') pts = corners(it);
-    for (const q of pts) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = q; } }
+    if (it.id === skip || st.hidden.has(CAT_OF[it.type])) continue;
+    if (it.type === 'wall') {
+      const t = (it.t ?? 15) / 2, L = segLen(it) || 1, nx = -(it.y2 - it.y1) / L * t, ny = (it.x2 - it.x1) / L * t;
+      for (const [x, y] of [[it.x1, it.y1], [it.x2, it.y2]]) pts.push({ x, y }, { x: x + nx, y: y + ny }, { x: x - nx, y: y - ny });
+    } else if (it.type === 'room') {
+      const t = it.t ?? 15;
+      for (const d of [-t / 2, 0, t / 2]) pts.push(...corners({ ...it, w: it.w + 2 * d, h: it.h + 2 * d }));
+    }
   }
-  return best ? { x: r1(best.x), y: r1(best.y) } : { x: sn(p.x), y: sn(p.y) };
+  return pts;
+}
+const SNAP_PX = 14; // radius magnet pojok, dalam piksel layar
+function snapP(p, e, skip) {
+  st.snapHint = null;
+  if (!useSnap(e)) return { x: r1(p.x), y: r1(p.y) };
+  const tol = SNAP_PX / V.z, pts = snapTargets(skip).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
+  let best = null, bd = tol;
+  for (const q of pts) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = q; } }
+  if (best) { st.snapHint = { pt: best }; return { x: r1(best.x), y: r1(best.y) }; }
+  // Tidak dekat pojok: sejajarkan X / Y dengan pojok terdekat (garis bantu), selain itu ke grid
+  let gx = null, gy = null, dx = tol * .7, dy = tol * .7;
+  for (const q of pts) {
+    const ax = Math.abs(q.x - p.x), ay = Math.abs(q.y - p.y);
+    if (ax < dx - .01) { dx = ax; gx = q; }
+    if (ay < dy - .01) { dy = ay; gy = q; }
+  }
+  const r = { x: gx ? r1(gx.x) : sn(p.x), y: gy ? r1(gy.y) : sn(p.y) };
+  if (gx || gy) st.snapHint = { gx, gy, at: r };
+  return r;
+}
+// Garis ukur otomatis lurus (horizontal / vertikal) bila hampir lurus & tidak terkunci di pojok
+function axisLock(a, b, e) {
+  if (!useSnap(e) || (st.snapHint && st.snapHint.pt)) return b;
+  const ang = Math.abs(deg(Math.atan2(b.y - a.y, b.x - a.x))) % 180;
+  const r = (ang < 6 || ang > 174) ? { x: b.x, y: a.y } : Math.abs(ang - 90) < 6 ? { x: a.x, y: b.y } : b;
+  if (r !== b && st.snapHint) st.snapHint.at = r;
+  return r;
 }
 function snap45(a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
@@ -363,7 +396,7 @@ function makeFromLib(d, x, y) {
   switch (d.type) {
     case 'door': return { ...base, type: 'door', w: d.w, h: 21, double: !!d.double, sliding: !!d.sliding, flip: false, mirror: false };
     case 'window': return { ...base, type: 'window', w: d.w, h: d.h };
-    case 'camera': return { ...base, type: 'camera', rig: d.rig || 'tripod', label: nextCamName(), lens: d.rig === 'drone' ? 24 : 35, sensor: 's35', range: d.rig === 'drone' ? 1200 : 700, shot: 'MS', move: d.rig === 'dolly' ? 'Dolly In' : d.rig === 'gimbal' ? 'Tracking' : 'Statis', shotNo: '', notes: '', board: null, path: [] };
+    case 'camera': return { ...base, type: 'camera', rig: d.rig || 'tripod', body: 'fx30', label: nextCamName(), lens: d.rig === 'drone' ? 24 : 35, sensor: 's35', range: d.rig === 'drone' ? 1200 : 700, shot: 'MS', move: d.rig === 'dolly' ? 'Dolly In' : d.rig === 'gimbal' ? 'Tracking' : 'Statis', shotNo: '', notes: '', board: null, path: [] };
     case 'light': return { ...base, type: 'light', kind: d.kind || 'fresnel', mod: d.mod || 'reflector', angle: d.angle, range: d.range || 400, watt: d.watt || 0, kelvin: d.kelvin || 5600, dim: 100, notes: '' };
     case 'person': return { ...base, type: 'person', role: d.role || 'actor', label: d.role === 'crew' ? nextName('person', 'Kru') : 'AKTOR ' + (proj ? scene().items.filter(i => i.type === 'person' && i.role !== 'crew').length + 1 : 1), notes: '', path: [] };
     default: return { ...base, type: 'furn', shape: d.shape, w: d.w, h: d.h };
@@ -417,6 +450,8 @@ const DEFS_SVG =
   LG('dk-glass', st0(0, '#FFFFFF', .95) + st0(.5, '#FDE9C4', .75) + st0(1, '#F5C46A', .65)) +
   LG('dk-stone', st0(0, '#FCFCFC') + st0(1, '#DCDCDC')) +
   LG('dk-blanket', st0(0, '#F9D38F') + st0(1, '#E39A30'), 'x1="0" y1="0" x2="0" y2="1"') +
+  LG('dk-fx', st0(0, '#7C7F83') + st0(1, '#55585C'), 'x1="0" y1="0" x2="0" y2="1"') +
+  `<pattern id="dk-gear" width="1.4" height="10" patternUnits="userSpaceOnUse"><rect width="1.4" height="10" fill="#2E2E2E"/><rect width=".6" height="10" fill="#0B0B0B"/></pattern>` +
   `<pattern id="dk-rug" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="20" height="20" fill="#F9D79C"/><path d="M0 10 L10 0 L20 10 L10 20Z" fill="${ACC}" fill-opacity=".45"/><circle cx="10" cy="10" r="2" fill="${INK}" fill-opacity=".3"/></pattern>`;
 
 const O = `stroke="${INK}" stroke-opacity=".75" stroke-width="1.1" vector-effect="non-scaling-stroke"`;
@@ -439,6 +474,23 @@ function shapeSvg(sh, w, h) {
       `<ellipse rx="${w / 2}" ry="${h / 2}" fill="url(#dk-woodR)" ${O}/>` +
       `<ellipse rx="${w * .41}" ry="${h * .41}" ${HL(.55)}/>` +
       `<ellipse rx="${w * .26}" ry="${h * .26}" fill="none" stroke="#B06E14" stroke-opacity=".2" stroke-width=".8" vector-effect="non-scaling-stroke"/>`);
+    case 'officechair': {
+      // Kursi kantor tampak atas (desain 120×120): sandaran di atas, roda di pojok
+      const X = u => x + u * w / 120, Y = v => y + v * h / 120, S = m / 120;
+      const caster = (u, v, r) => `<ellipse cx="${X(u)}" cy="${Y(v)}" rx="${4 * S}" ry="${5 * S}" transform="rotate(${r} ${X(u)} ${Y(v)})" fill="#2B2B2B" ${O}/>`;
+      const leg = (u1, v1, u2, v2) => `<line x1="${X(u1)}" y1="${Y(v1)}" x2="${X(u2)}" y2="${Y(v2)}" stroke="#2B2B2B" stroke-width="${3 * S}" stroke-linecap="round"/>`;
+      return SH(
+        leg(60, 66, 22, 101) + leg(60, 66, 98, 101) + leg(60, 66, 17, 32) + leg(60, 66, 103, 32) +
+        caster(22, 101, -35) + caster(98, 101, 35) + caster(17, 32, 35) + caster(103, 32, -35) +
+        R(X(54), Y(6), 12 * S, 9 * S, `rx="${1.5 * S}" fill="url(#dk-dark)" ${O}`) + L(X(60), Y(15), X(60), Y(21)) +
+        R(X(11), Y(45), 15 * S, 44 * S, `rx="${6 * S}" fill="url(#dk-dark)" ${O}`) +
+        R(X(94), Y(45), 15 * S, 44 * S, `rx="${6 * S}" fill="url(#dk-dark)" ${O}`) +
+        R(X(29), Y(33), 62 * S, 66 * S, `rx="${16 * S}" fill="url(#dk-cushion)" ${O}`) +
+        R(X(34), Y(40), 52 * S, 54 * S, `rx="${12 * S}" ${HL(.9)}`) +
+        R(X(34), Y(40), 52 * S, 54 * S, `rx="${12 * S}" fill="none" stroke="${INK}" stroke-opacity=".15" stroke-width="1" vector-effect="non-scaling-stroke"`) +
+        `<path d="M${X(20)} ${Y(33)} Q${X(60)} ${Y(12)} ${X(100)} ${Y(33)} L${X(96)} ${Y(40)} Q${X(60)} ${Y(22)} ${X(24)} ${Y(40)} Z" fill="url(#dk-dark)" ${O}/>` +
+        `<path d="M${X(28)} ${Y(32)} Q${X(60)} ${Y(18)} ${X(92)} ${Y(32)}" ${HL(.35)}/>`);
+    }
     case 'chair': return SH(
       R(x + w * .04, y + h * .2, w * .92, h * .8, `rx="${w * .18}" fill="url(#dk-cushion)" ${O}`) +
       R(x + w * .16, y + h * .34, w * .68, h * .54, `rx="${w * .12}" ${HL(.9)}`) +
@@ -685,12 +737,47 @@ function rigSvg(rig) {
     default: return `<g>${leg(-30, 46)}${leg(90, 46)}${leg(210, 46)}<circle r="8" fill="url(#dk-dark)" ${O}/></g>`;
   }
 }
-function cameraSvg(rig, letter = 'A') {
+// Sony FX30 / FX3 tampak atas (bodi identik) + lensa sinema. Lensa menghadap -Y.
+function fxBodySvg(name, badge) {
+  const c = (cx, cy, r, f, ex = '') => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${f}" ${ex}/>`;
+  const thread = (cx, cy) => c(cx, cy, 1.6, '#B8BBBF', O) + c(cx, cy, .8, '#1E1E1E');
+  return `<g filter="url(#dk-sh)">` +
+    // lensa sinema: rumah depan, laras, gear iris & fokus, skala
+    `<rect x="-7.5" y="-37" width="15" height="36" fill="url(#dk-cyl)" ${O}/>` +
+    `<rect x="-8.6" y="-30" width="17.2" height="4" rx=".6" fill="url(#dk-gear)" ${O}/>` +
+    `<rect x="-8.9" y="-22.5" width="17.8" height="5.5" rx=".6" fill="url(#dk-gear)" ${O}/>` +
+    [-6, -3.5, 3.5, 6].map(x => `<rect x="${x - .2}" y="-16" width=".4" height="1.4" fill="#FFFFFF"/>`).join('') +
+    `<rect x="-.25" y="-16.4" width=".5" height="2.2" fill="#F5C400"/>` +
+    `<rect x="-9.6" y="-42" width="19.2" height="5.5" rx="1" fill="#111111" ${O}/><rect x="-7.6" y="-41.2" width="15.2" height="1.3" fill="#2E3A48"/>` +
+    `<ellipse cx="0" cy="-42" rx="6.5" ry="1.6" fill="url(#dk-lens)"/>` +
+    // mount
+    `<rect x="-9.5" y="-2" width="19" height="3.4" rx="1" fill="#0D0D0D" ${O}/>` + c(0, -2.6, .55, '#D22222') +
+    // grip kanan
+    `<path d="M13 1 L13 -4 Q13 -8 17 -8 L21 -8 Q25 -8 25 -4 L25 1 Z" fill="url(#dk-dark)" ${O}/>` +
+    c(19.2, -4, 2.4, '#3A3A3A', O) + c(19.2, -4, 1, '#1A1A1A') + c(15, -.6, .9, '#0B0B0B', `stroke="#666" stroke-width=".3"`) +
+    // pengait tali
+    `<rect x="-21.6" y="4.5" width="2.8" height="5.5" rx=".8" fill="#A4A7AB" ${O}/><rect x="24.8" y="4.5" width="2.8" height="5.5" rx=".8" fill="#A4A7AB" ${O}/>` +
+    // pelat atas abu-abu
+    `<rect x="-19" y="1" width="44" height="14" rx="1.2" fill="url(#dk-fx)" ${O}/>` +
+    thread(-14.5, 5.6) + thread(-9, 5.6) + thread(8, 5.6) +
+    `<rect x="-3.6" y="2.6" width="7.2" height="6.6" rx=".5" fill="#1B1B1B"/><rect x="-2.4" y="3.8" width="4.8" height="4.2" fill="#D0D0D0"/>` + c(0, 5.9, .8, '#777') +
+    c(12.4, 8, 2.3, '#1B1B1B') + c(12.4, 8, 1.7, '#C21B1B') +
+    c(15.4, 3.4, 1.2, '#111111') + c(19.6, 3.4, 1.2, '#111111') +
+    c(19.6, 9, 2.2, '#2A2A2A', `stroke="#111" stroke-width=".4" stroke-dasharray=".5 .4"`) +
+    `<text x="-17.3" y="10.6" font-size="1.9" fill="#EEEEEE">Cinema Line</text><text x="-17.3" y="13.3" font-size="2.3" font-weight="700" fill="#FFFFFF">${esc(name)}</text>` +
+    // sisi belakang hitam
+    `<rect x="-19" y="14.6" width="44" height="7" rx="1.2" fill="#141414" ${O}/>` +
+    `<text x="-15" y="19.4" font-size="3" font-weight="800" font-family="Georgia, 'Times New Roman', serif" letter-spacing=".3" fill="#F0F0F0">SONY</text>` +
+    `<rect x="1" y="16.4" width="9" height="2.4" rx=".6" fill="#252525"/>` +
+    badge.replace('cx="0" cy="9"', 'cx="0" cy="28"').replace('x="0" y="9.4"', 'x="0" y="28.4"') + `</g>`;
+}
+function cameraSvg(rig, letter = 'A', body = 'fx30') {
   const badge = `<circle cx="0" cy="9" r="7" fill="${ACC}" ${O}/><text x="0" y="9.4" font-size="${letter.length > 1 ? 7 : 9}" font-weight="800" text-anchor="middle" dominant-baseline="central" fill="${INK}">${esc(letter)}</text>`;
   if (rig === 'drone') {
     const rot = (x, y) => `<line x1="0" y1="0" x2="${x}" y2="${y}" stroke="#2B2B2B" stroke-width="4" stroke-linecap="round"/><circle cx="${x}" cy="${y}" r="14" fill="#FFFFFF" fill-opacity=".35" stroke="${INK}" stroke-opacity=".45" stroke-width="1" vector-effect="non-scaling-stroke"/><ellipse cx="${x}" cy="${y}" rx="13" ry="2" fill="#555" transform="rotate(${x * y > 0 ? 35 : -35} ${x} ${y})"/><circle cx="${x}" cy="${y}" r="3" fill="url(#dk-dark)"/>`;
     return `<g filter="url(#dk-sh)">${rot(-28, -28)}${rot(28, -28)}${rot(-28, 28)}${rot(28, 28)}<rect x="-11" y="-16" width="22" height="32" rx="7" fill="url(#dk-dark)" ${O}/><rect x="-8" y="-13" width="16" height="3" rx="1.5" fill="${ACC}"/><circle cx="0" cy="-19" r="5" fill="url(#dk-lens)" ${O}/>${badge}</g>`;
   }
+  if (BODIES[body] && body !== 'generic') return rigSvg(rig) + fxBodySvg(BODIES[body][2], badge);
   return rigSvg(rig) + `<g filter="url(#dk-sh)">` +
     `<rect x="-9" y="25" width="18" height="11" rx="2" fill="#2B2B2B" ${O}/><rect x="-6" y="31" width="3" height="3" fill="${ACC}"/><rect x="-1.5" y="31" width="3" height="3" fill="${ACC}"/><rect x="3" y="31" width="3" height="3" fill="${ACC}" fill-opacity=".35"/>` +
     `<rect x="-18" y="12" width="7" height="13" rx="2.5" fill="#2B2B2B" ${O}/>` +
@@ -764,7 +851,7 @@ function pathSvg(it, o) {
   }
   const [lx, ly] = pts[pts.length - 1], [px, py] = pts[pts.length - 2];
   const ang = deg(Math.atan2(ly - py, lx - px)) + 90;
-  h += `<g transform="translate(${lx} ${ly}) rotate(${ang}) scale(${k})" opacity=".38" pointer-events="none">${it.type === 'camera' ? cameraSvg(it.rig, camLetter(it)) : personSvg(it.role)}</g>`;
+  h += `<g transform="translate(${lx} ${ly}) rotate(${ang}) scale(${k})" opacity=".38" pointer-events="none">${it.type === 'camera' ? cameraSvg(it.rig, camLetter(it), bodyOf(it)) : personSvg(it.role)}</g>`;
   it.path.forEach(([x, y], i) => {
     h += `<g pointer-events="none"><circle cx="${x + 16 * s}" cy="${y - 16 * s}" r="${8 * s}" fill="${col}" stroke="${col === INK ? PAPER : INK}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>${T(x + 16 * s, y - 16 * s, String(i + 1), 9 * s, { weight: 800, halo: false, fill: col === INK ? PAPER : INK })}</g>`;
   });
@@ -913,9 +1000,9 @@ function renderItem(it, o) {
         c += `<path d="${conePath(fovOf(it.lens, it.sensor) / 2, it.range)}" fill="${lc}" fill-opacity=".18" stroke="${lc}" stroke-width="1.5" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
         c += `<line x1="0" y1="0" x2="0" y2="${-it.range}" stroke="${lc}" stroke-width="1" stroke-dasharray="6 5" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
       }
-      c += `<g transform="scale(${k})"><g class="hz">${cameraSvg(it.rig, camLetter(it))}</g></g>`;
+      c += `<g transform="scale(${k})"><g class="hz">${cameraSvg(it.rig, camLetter(it), bodyOf(it))}</g></g>`;
       body = pathSvg(it, o) + `<g transform="${tf}">${c}</g>`;
-      if (o.labels) lab = T(it.x, it.y + 56 * k, `${it.shotNo ? it.shotNo + ' · ' : ''}${it.label} · ${r1(it.lens)}mm${it.shot ? ' · ' + it.shot : ''}`, fs, { weight: 700, pe: true });
+      if (o.labels) lab = T(it.x, it.y + 56 * k, `${it.shotNo ? it.shotNo + ' · ' : ''}${it.label}${it.rig !== 'drone' && BODIES[bodyOf(it)][2] ? ' · ' + BODIES[bodyOf(it)][2] : ''} · ${r1(it.lens)}mm${it.shot ? ' · ' + it.shot : ''}`, fs, { weight: 700, pe: true });
       break;
     }
     case 'light': {
@@ -1023,6 +1110,15 @@ function renderOverlay() {
     h += `<line x1="${st.chain.x}" y1="${st.chain.y}" x2="${b.x}" y2="${b.y}" stroke="${INK}" stroke-opacity=".55" stroke-width="15" stroke-linecap="square"/>`;
     h += `<circle cx="${st.chain.x}" cy="${st.chain.y}" r="${5 * s}" fill="${ACC}"/>`;
     h += T((st.chain.x + b.x) / 2, (st.chain.y + b.y) / 2 - 16 * s, fmtM(Math.hypot(b.x - st.chain.x, b.y - st.chain.y)), 12 * s, { weight: 700 });
+  }
+  const sh = st.snapHint;
+  if (sh && (st.drag || st.tool === 'measure' || (st.tool === 'wall' && st.chain))) {
+    if (sh.pt) h += `<circle cx="${sh.pt.x}" cy="${sh.pt.y}" r="${7 * s}" fill="${ACC}" fill-opacity=".25" stroke="${ACC}" stroke-width="2" vector-effect="non-scaling-stroke" pointer-events="none"/><circle cx="${sh.pt.x}" cy="${sh.pt.y}" r="${2.5 * s}" fill="${ACC}" pointer-events="none"/>`;
+    else {
+      const G = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${ACC}" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
+      if (sh.gx) h += G(sh.gx.x, sh.gx.y, sh.at.x, sh.at.y) + `<circle cx="${sh.gx.x}" cy="${sh.gx.y}" r="${3 * s}" fill="${ACC}" pointer-events="none"/>`;
+      if (sh.gy) h += G(sh.gy.x, sh.gy.y, sh.at.x, sh.at.y) + `<circle cx="${sh.gy.x}" cy="${sh.gy.y}" r="${3 * s}" fill="${ACC}" pointer-events="none"/>`;
+    }
   }
   if (st.placing) {
     const g = makeFromLib(st.placing, sn(st.cursor.x), sn(st.cursor.y));
@@ -1344,6 +1440,7 @@ window.addEventListener('pointermove', e => {
   const d = st.drag;
   if (!d) {
     if (st.tool === 'wall' && st.chain) { let b = snapP(p, e); if (e.shiftKey) b = snap45(st.chain, b); st.cursorSnap = b; renderOverlayOnly(); }
+    else if (st.tool === 'measure' && !(st.temp && st.temp.done)) { snapP(p, e); renderOverlayOnly(); }
     else if (st.placing) renderOverlayOnly();
     return;
   }
@@ -1385,7 +1482,7 @@ window.addEventListener('pointermove', e => {
     }
     case 'p1': case 'p2': {
       const other = d.kind === 'p1' ? { x: it.x2, y: it.y2 } : { x: it.x1, y: it.y1 };
-      let b = snapP(p, e); if (e.shiftKey) b = snap45(other, b);
+      let b = snapP(p, e, it.id); b = e.shiftKey ? snap45(other, b) : it.type === 'measure' ? axisLock(other, b, e) : b;
       if (d.kind === 'p1') { it.x1 = b.x; it.y1 = b.y; } else { it.x2 = b.x; it.y2 = b.y; }
       render(); return;
     }
@@ -1409,7 +1506,7 @@ window.addEventListener('pointermove', e => {
       st.temp.b = b; renderOverlayOnly(); return;
     }
     case 'measure': case 'line': {
-      let b = snapP(p, e); if (e.shiftKey) b = snap45(d.a, b);
+      let b = snapP(p, e); b = e.shiftKey ? snap45(d.a, b) : d.kind === 'measure' ? axisLock(d.a, b, e) : b;
       st.temp.x2 = b.x; st.temp.y2 = b.y; renderOverlayOnly(); return;
     }
     case 'pen': {
@@ -1422,7 +1519,7 @@ window.addEventListener('pointermove', e => {
 
 window.addEventListener('pointerup', e => {
   const d = st.drag; if (!d) return;
-  st.drag = null;
+  st.drag = null; st.snapHint = null;
   stage.classList.remove('panning');
   const t = st.temp;
   if (!t && ['marquee', 'room', 'shape', 'measure', 'line', 'pen'].includes(d.kind)) { render(); return; }
@@ -1670,6 +1767,7 @@ function propsFor(it) {
     h += Fm.sel('Gerakan', 'move', it.move || 'Statis', MOVES.map(m => [m, m]));
     h += Fm.sel('Rig', 'rig', it.rig || 'tripod', Object.entries(RIGS));
     h += `<div class="sec">Lensa &amp; sensor</div>`;
+    if (it.rig !== 'drone') h += Fm.sel('Bodi', 'body', bodyOf(it), Object.entries(BODIES).map(([key, v]) => [key, v[0]]));
     h += Fm.sel('Sensor', 'sensor', it.sensor || 's35', Object.entries(SENSORS).map(([key, v]) => [key, v.name]));
     h += Fm.row(Fm.num('Lensa', 'lens', it.lens, { unit: 'mm', min: 4 }), Fm.num('Jarak', 'range', it.range, { unit: 'cm', min: 30, step: 10 }));
     h += `<div class="chips">${LENSES.map(l => `<button class="chip${l === +it.lens ? ' on' : ''}" data-lens="${l}"><i class="ldot" style="background:${lensBand(l, it.sensor)[2]}"></i>${l}mm</button>`).join('')}</div>`;
@@ -1781,6 +1879,7 @@ function setProp(it, k, v) {
   if (k === 'len') { const L = segLen(it) || 1, f = v / L; it.x2 = r1(it.x1 + (it.x2 - it.x1) * f); it.y2 = r1(it.y1 + (it.y2 - it.y1) * f); return; }
   if (k === 'rot') v = ((v % 360) + 360) % 360;
   if (k === 'mod' && MODIFIERS[v]) it.angle = MODIFIERS[v][1];
+  if (k === 'body' && BODIES[v] && BODIES[v][1]) it.sensor = BODIES[v][1];
   if (['w', 'h', 'range', 'size', 'lens'].includes(k) && !(v > 0)) return;
   it[k] = v;
 }
@@ -1792,7 +1891,7 @@ function onPropInput(e) {
     let v = t === 'n' ? parseFloat(el.value) : t === 'b' ? el.checked : el.value;
     if (t === 'n' && !isFinite(v)) return;
     propEdit(() => setProp(it, el.dataset.k, v));
-    if (el.dataset.k === 'mod' || el.dataset.k === 'kind') { renderProps(); return; }
+    if (['mod', 'kind', 'body'].includes(el.dataset.k)) { renderProps(); return; }
     updateReadouts(it);
   } else if (el.dataset.sk) {
     scene()[el.dataset.sk] = el.value; renderScenes(); scheduleSave();
