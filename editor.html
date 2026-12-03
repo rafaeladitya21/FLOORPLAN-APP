@@ -6,49 +6,45 @@
 <title>Editor — DenahKu</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/editor.css">
 </head>
 <body>
 
 <header class="topbar">
-  <a href="index.html" class="brand" title="Kembali ke beranda">Denah<span>Ku</span></a>
-  <button class="tb-btn" id="btnProjects" title="Proyek ( / )">
-    <svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z"/></svg> Proyek
-  </button>
-  <input id="projectName" class="proj-name" spellcheck="false" aria-label="Nama proyek">
-  <span id="saveState" class="save-state">Tersimpan</span>
+  <nav class="crumb" aria-label="Breadcrumb">
+    <a href="index.html" class="brand" title="Kembali ke beranda">Denah<span>Ku</span></a>
+    <span class="crumb-sep">/</span>
+    <input id="projectName" class="proj-name" spellcheck="false" aria-label="Nama proyek">
+    <span id="saveState" class="save-state" title="Tersimpan otomatis di browser ini"><svg class="lu ok" viewBox="0 0 24 24" aria-hidden="true"><path d="m17 15-5.5 5.5L9 18"/><path d="M5.516 16.07A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 3.501 7.327"/></svg><svg class="lu busy" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 13v8"/><path d="M5 16.75A7 7 0 1115.71 9h1.79a4.5 4.5 0 011.5 8.742"/><path d="m9 16 3-3 3 3"/></svg><svg class="lu bad" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12v4"/><path d="M12 20h.01"/><path d="M8.128 16.949A7 7 0 1 1 15.71 8h1.79a1 1 0 0 1 0 9h-1.642"/></svg></span>
+  </nav>
 
-  <div class="tb-group">
-    <button class="tb-icon" id="btnUndo" title="Batalkan (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
-    <button class="tb-icon" id="btnRedo" title="Ulangi (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button>
-  </div>
-
-  <div class="tb-group toggles">
+  <nav class="scene-nav" aria-label="Adegan">
     <div class="menu">
-      <button class="tb-btn" id="btnView" title="Opsi tampilan">
-        <svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg> Tampilan ▾
-      </button>
-      <div class="menu-pop view-pop" id="viewMenu" hidden>
-        <button class="vt on" data-toggle="grid" title="Grid (G)">Grid <kbd>G</kbd></button>
-        <button class="vt on" data-toggle="snap" title="Snap ke grid (tahan Alt untuk mematikan sementara)">Snap <kbd>Alt</kbd></button>
-        <button class="vt on" data-toggle="fov" title="Jangkauan kamera &amp; lampu (J)">Jangkauan <kbd>J</kbd></button>
-        <button class="vt on" data-toggle="labels" title="Label (H)">Label <kbd>H</kbd></button>
+      <div id="sceneTabs"></div>
+      <div class="menu-pop scene-pop" id="scenesMenu" hidden>
+        <div class="pop-h">Semua adegan</div>
+        <ul id="scenes"></ul>
+        <button class="scene-add" id="addScene">+ Tambah adegan</button>
+        <p class="hint">Klik dua kali untuk ganti nama · ↑/↓ di keyboard untuk pindah adegan</p>
       </div>
     </div>
-  </div>
-
-  <div class="tb-group">
-    <button class="tb-icon" id="btnZoomOut" title="Perkecil (-)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-    <span id="zoomPct" class="zoom-pct">100%</span>
-    <button class="tb-icon" id="btnZoomIn" title="Perbesar (+)"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
-    <button class="tb-btn" id="btnFit" title="Pas ke layar (0)">Pas</button>
-  </div>
+  </nav>
 
   <div class="tb-spacer"></div>
 
+  <div class="hist">
+    <button class="ghost-ic" id="btnUndo" title="Batalkan (Ctrl+Z)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
+    <button class="ghost-ic" id="btnRedo" title="Ulangi (Ctrl+Shift+Z)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13"/></svg></button>
+  </div>
+
+  <div class="dim-toggle" role="group" aria-label="Mode tampilan">
+    <button id="btn2d" class="on" title="Denah 2D">2D</button>
+    <button id="btn3d" title="Tampilan 3D (3) · pilih kamera lalu tekan 3 untuk lihat dari kamera">3D</button>
+  </div>
+
   <div class="menu">
-    <button class="btn-accent" id="btnExport">Ekspor ▾</button>
+    <button class="btn-export" id="btnExport" title="Ekspor &amp; impor"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg><svg class="lu chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
     <div class="menu-pop" id="exportMenu" hidden>
       <button data-exp="pdf">PDF — adegan ini</button>
       <button data-exp="pdfall">PDF — semua adegan (shooting script)</button>
@@ -64,22 +60,27 @@
       <button data-exp="import">Impor proyek (.json)</button>
     </div>
   </div>
-  <button class="tb-icon help" id="btnHelp" title="Pintasan keyboard (?)">?</button>
+
+  <div class="menu">
+    <button class="ghost-ic" id="btnMore" title="Lainnya"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
+    <div class="menu-pop more-pop" id="moreMenu" hidden>
+      <button id="btnProjects" title="Proyek ( / )"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg> Semua proyek <kbd>/</kbd></button>
+      <hr>
+      <div class="pop-h">Tampilkan di denah</div>
+      <div id="viewMenu">
+        <button class="vt on" data-toggle="grid" title="Grid (G)">Grid <kbd>G</kbd></button>
+        <button class="vt on" data-toggle="snap" title="Snap ke grid (tahan Alt untuk mematikan sementara)">Snap <kbd>Alt</kbd></button>
+        <button class="vt on" data-toggle="fov" title="Jangkauan kamera &amp; lampu (J)">Jangkauan <kbd>J</kbd></button>
+        <button class="vt on" data-toggle="labels" title="Label (H)">Label <kbd>H</kbd></button>
+      </div>
+      <hr>
+      <button id="btnHelp" title="Pintasan keyboard (?)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></svg> Pintasan keyboard <kbd>?</kbd></button>
+    </div>
+  </div>
 </header>
 
 <div class="main">
   <aside class="left">
-    <nav class="tools" id="tools">
-      <button data-tool="select" class="on" title="Pilih (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 7-6 2-2 6z"/></svg><span>Pilih</span></button>
-      <button data-tool="room" title="Ruangan (R)"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z" stroke-width="3"/></svg><span>Ruangan</span></button>
-      <button data-tool="wall" title="Dinding (W)"><svg viewBox="0 0 24 24"><path d="M3 18L21 6" stroke-width="3.5"/></svg><span>Dinding</span></button>
-      <button data-tool="measure" title="Ukur (M)"><svg viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg><span>Ukur</span></button>
-      <button data-place="camera" title="Kamera film (K)"><svg viewBox="0 0 24 24"><path d="M3 7h12v10H3z"/><path d="M15 10l6-3v10l-6-3"/></svg><span>Kamera</span></button>
-      <button data-tool="text" title="Teks (T)"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14"/></svg><span>Teks</span></button>
-      <button data-tool="note" title="Catatan tempel (N)"><svg viewBox="0 0 24 24"><path d="M4 4h16v11l-5 5H4z"/><path d="M15 20v-5h5"/></svg><span>Catatan</span></button>
-      <button data-tool="draw" title="Gambar bebas (F)"><svg viewBox="0 0 24 24"><path d="M4 20l4-1L19 8l-3-3L5 16z"/></svg><span>Gambar</span></button>
-      <button data-tool="comment" title="Komentar (C)"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Komentar</span></button>
-    </nav>
     <div class="library">
       <div class="subtools" id="drawSub" hidden>
         <div class="lib-title">Alat gambar</div>
@@ -104,6 +105,39 @@
   </aside>
 
   <section class="stage" id="stage">
+    <div class="fbar" id="fbar" role="toolbar" aria-label="Alat">
+      <nav class="tools" id="tools">
+        <button data-tool="select" class="on" title="Pilih (V)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></svg><span>Pilih</span></button>
+        <button data-tool="pan" title="Geser denah (F)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg><span>Geser</span></button>
+        <button data-tool="room" title="Ruangan (R)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/></svg><span>Ruangan</span></button>
+        <button data-tool="wall" title="Dinding (W)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 9v6"/><path d="M16 15v6"/><path d="M16 3v6"/><path d="M3 15h18"/><path d="M3 9h18"/><path d="M8 15v6"/><path d="M8 3v6"/></svg><span>Dinding</span></button>
+        <button data-tool="measure" title="Ukur (M)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></svg><span>Ukur</span></button>
+        <button data-place="camera" title="Kamera film (K)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><span>Kamera</span></button>
+        <button data-tool="text" title="Teks (T)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></svg><span>Teks</span></button>
+        <button data-tool="note" title="Catatan tempel (N)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 9a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z"/><path d="M15 3v5a1 1 0 0 0 1 1h5"/></svg><span>Catatan</span></button>
+        <button data-tool="draw" title="Gambar bebas"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg><span>Gambar</span></button>
+        <button data-tool="comment" title="Komentar (C)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg><span>Komentar</span></button>
+      </nav>
+      <span class="fb-sep"></span>
+      <div class="fb-zoom">
+        <button class="tb-icon" id="btnZoomOut" title="Perkecil (-)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <span id="zoomPct" class="zoom-pct">100%</span>
+        <button class="tb-icon" id="btnZoomIn" title="Perbesar (+)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+        <button class="tb-btn" id="btnFit" title="Pas ke layar (0)">Pas</button>
+      </div>
+    </div>
+    <div class="view3d" id="view3d" hidden>
+      <div class="v3-bar">
+        <select id="v3Cam" aria-label="Sudut pandang"></select>
+        <select id="v3Aspect" aria-label="Rasio frame" title="Rasio frame"><option>16:9</option><option>2.39:1</option><option>1.85:1</option><option>4:3</option><option>9:16</option></select>
+        <label class="v3-chk"><input type="checkbox" id="v3Night"> Hanya lampu set</label>
+        <button class="tb-btn" id="v3Fit" title="Kembali ke tampilan bebas, pas ke set">Pas</button>
+        <button class="btn-accent" id="v3Shot" disabled title="Simpan frame ini ke storyboard kamera">Simpan ke storyboard</button>
+        <span class="v3-info" id="v3Info"></span>
+        <button class="tb-btn" id="v3Close" title="Kembali ke denah 2D (Esc / 3)"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg> Denah 2D</button>
+      </div>
+      <div class="v3-wrap" id="v3Wrap"><div class="v3-guides" id="v3Guides" hidden><i></i><i></i><i></i><i></i><b></b></div></div>
+    </div>
     <svg id="svg" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <pattern id="gMinor" width="50" height="50" patternUnits="userSpaceOnUse">
@@ -127,11 +161,6 @@
 
   <aside class="right">
     <div class="panel props" id="props"></div>
-    <div class="panel scenes">
-      <div class="panel-h">Adegan <button id="addScene" class="mini" title="Tambah adegan">+ Tambah</button></div>
-      <ul id="scenes"></ul>
-      <p class="hint">↑ / ↓ untuk pindah adegan (saat tidak ada yang dipilih). Impor naskah lewat menu Ekspor.</p>
-    </div>
   </aside>
 </div>
 
@@ -144,7 +173,7 @@
 <!-- Modal proyek -->
 <div class="modal" id="mProjects" hidden>
   <div class="modal-box">
-    <div class="modal-h"><h2>Proyek Anda</h2><button class="x" data-close>✕</button></div>
+    <div class="modal-h"><h2>Proyek Anda</h2><button class="x" data-close aria-label="Tutup"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
     <div class="proj-new">
       <input id="newProjName" placeholder="Nama proyek baru, mis. Film Pendek “Senja di Malioboro”">
       <button class="btn-accent" id="btnNewProj">+ Proyek baru</button>
@@ -158,7 +187,7 @@
 <!-- Modal bantuan -->
 <div class="modal" id="mHelp" hidden>
   <div class="modal-box wide">
-    <div class="modal-h"><h2>Pintasan keyboard</h2><button class="x" data-close>✕</button></div>
+    <div class="modal-h"><h2>Pintasan keyboard</h2><button class="x" data-close aria-label="Tutup"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
     <div class="keys">
       <div>
         <h3>Umum</h3>
@@ -191,8 +220,9 @@
       </div>
       <div>
         <h3>Alat</h3>
-        <p><kbd>V</kbd> Pilih · <kbd>F</kbd> Gambar bebas · <kbd>R</kbd> Ruangan · <kbd>W</kbd> Dinding</p>
-        <p><kbd>M</kbd> Ukur (<kbd>Enter</kbd> menyematkan hasil)</p>
+        <p><kbd>V</kbd> Pilih · <kbd>F</kbd> Geser denah · <kbd>R</kbd> Ruangan · <kbd>W</kbd> Dinding</p>
+        <p><kbd>M</kbd> Ukur (hasil langsung tersimpan)</p>
+        <p><kbd>3</kbd> Tampilan 3D (kamera terpilih = lihat dari kamera) · <kbd>Esc</kbd> kembali ke 2D</p>
         <p><kbd>K</kbd> Kamera · <kbd>T</kbd> Teks · <kbd>N</kbd> Catatan · <kbd>C</kbd> Komentar</p>
         <p>Di alat Gambar: <kbd>P</kbd> pena, <kbd>A</kbd> panah, <kbd>L</kbd> garis, <kbd>R</kbd> kotak, <kbd>E</kbd> elips</p>
         <p><kbd>Shift</kbd> saat menggambar: persegi / sudut 45°</p>
@@ -213,5 +243,7 @@
 <input type="file" id="fileScript" accept=".fountain,.spmd,.txt,.fdx,.pdf" hidden>
 
 <script src="js/editor.js"></script>
+<script type="importmap">{ "imports": { "three": "./js/vendor/three.module.js" } }</script>
+<script type="module" src="js/view3d.js"></script>
 </body>
 </html>

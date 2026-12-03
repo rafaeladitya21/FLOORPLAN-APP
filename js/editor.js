@@ -146,6 +146,14 @@ const LIB = [
     { name: 'Tanaman Besar', shape: 'plant', w: 90, h: 90 },
     { name: 'Karpet', shape: 'rug', w: 200, h: 150 },
   ]},
+  { cat: 'Kendaraan', items: [
+    { name: 'Mobil Sedan', shape: 'car', w: 180, h: 460 },
+    { name: 'Mobil SUV', shape: 'suv', w: 190, h: 475 },
+    { name: 'Van / Minibus', shape: 'van', w: 185, h: 470 },
+    { name: 'Motor Sport', shape: 'moto', w: 75, h: 205 },
+    { name: 'Motor Matic', shape: 'scooter', w: 68, h: 185 },
+    { name: 'Sepeda', shape: 'bicycle', w: 58, h: 175 },
+  ]},
 ];
 const DEFS = {};
 LIB.forEach((c, ci) => c.items.forEach((d, i) => { d.key = ci + '-' + i; DEFS[d.key] = d; }));
@@ -159,7 +167,7 @@ const st = {
   tool: 'select', drawSub: 'pen', drawColor: INK, placing: null, sel: new Set(),
   grid: true, snap: true, fov: true, labels: true, hidden: new Set(),
   drag: null, space: false, sKey: false, temp: null, chain: null, cursor: { x: 0, y: 0 },
-  clip: null, libCat: 0, libQ: '',
+  clip: null, libCat: 0, libQ: '', openFold: new Set(),
 };
 let undoStack = [], redoStack = [];
 
@@ -193,7 +201,7 @@ function saveNow() {
   try { storeProject(proj); setSave('Tersimpan'); }
   catch (e) { setSave('Gagal menyimpan — memori browser penuh (perkecil gambar latar)', true); }
 }
-function setSave(t, err) { const el = $('#saveState'); el.textContent = t; el.classList.toggle('err', !!err); }
+function setSave(t, err) { const el = $('#saveState'); el.title = t; el.classList.toggle('err', !!err); el.classList.toggle('busy', !err && t !== 'Tersimpan'); }
 
 const newScene = name => ({ id: uid(), name, items: [], bg: null });
 function newProject(name) {
@@ -323,9 +331,30 @@ function snapTargets(skip) {
     } else if (it.type === 'room') {
       const t = it.t ?? 15;
       for (const d of [-t / 2, 0, t / 2]) pts.push(...corners({ ...it, w: it.w + 2 * d, h: it.h + 2 * d }));
+    } else if (['furn', 'door', 'window', 'shape'].includes(it.type)) {
+      pts.push(...corners(it));
     }
   }
   return pts;
+}
+function snapEdges(skip) {
+  const segs = [], quad = c => { for (let i = 0; i < 4; i++) segs.push([c[i], c[(i + 1) % 4]]); };
+  for (const it of scene().items) {
+    if (it.id === skip || st.hidden.has(CAT_OF[it.type])) continue;
+    if (it.type === 'wall') {
+      const t = (it.t ?? 15) / 2, L = segLen(it) || 1, nx = -(it.y2 - it.y1) / L * t, ny = (it.x2 - it.x1) / L * t;
+      for (const k of [1, -1]) segs.push([{ x: it.x1 + nx * k, y: it.y1 + ny * k }, { x: it.x2 + nx * k, y: it.y2 + ny * k }]);
+    } else if (it.type === 'room') {
+      const t = it.t ?? 15;
+      for (const d of [-t / 2, t / 2]) quad(corners({ ...it, w: it.w + 2 * d, h: it.h + 2 * d }));
+    } else if (['furn', 'door', 'window', 'shape'].includes(it.type)) quad(corners(it));
+  }
+  return segs;
+}
+function nearestOnSeg(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+  const t = L2 ? clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / L2, 0, 1) : 0;
+  return { x: a.x + dx * t, y: a.y + dy * t };
 }
 const SNAP_PX = 14; // radius magnet pojok, dalam piksel layar
 function snapP(p, e, skip) {
@@ -335,6 +364,11 @@ function snapP(p, e, skip) {
   let best = null, bd = tol;
   for (const q of pts) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = q; } }
   if (best) { st.snapHint = { pt: best }; return { x: r1(best.x), y: r1(best.y) }; }
+  // Menempel ke permukaan dinding / sisi barang terdekat
+  const sk = skip && byId(skip), wantEdges = st.tool === 'measure' || st.tool === 'wall' || (sk && sk.type === 'measure');
+  let eb = null, ed = tol * .8;
+  if (wantEdges) for (const [a, b] of snapEdges(skip)) { const q = nearestOnSeg(p, a, b), d = Math.hypot(q.x - p.x, q.y - p.y); if (d < ed) { ed = d; eb = { pt: q, seg: [a, b] }; } }
+  if (eb) { st.snapHint = { pt: eb.pt, seg: eb.seg }; return { x: r1(eb.pt.x), y: r1(eb.pt.y) }; }
   // Tidak dekat pojok: sejajarkan X / Y dengan pojok terdekat (garis bantu), selain itu ke grid
   let gx = null, gy = null, dx = tol * .7, dy = tol * .7;
   for (const q of pts) {
@@ -458,7 +492,84 @@ const O = `stroke="${INK}" stroke-opacity=".75" stroke-width="1.1" vector-effect
 const HL = op => `fill="none" stroke="#FFFFFF" stroke-opacity="${op}" stroke-width="1" vector-effect="non-scaling-stroke"`;
 const SH = inner => `<g filter="url(#dk-sh)">${inner}</g>`;
 
-function shapeSvg(sh, w, h) {
+// ============ Kendaraan (tampak atas, depan = atas) ============
+const VEH_PAINT = { car: '#2E4D7B', suv: '#2A2C30', van: '#EDEDEB', moto: '#C8102E', scooter: '#EDE6D6', bicycle: '#1F7A5C' };
+const VEH_COLORS = ['#F2F2F0', '#BFC4CA', '#2A2C30', '#C8102E', '#2E4D7B', '#1F7A5C', '#E8A33D', '#8A6A4B'];
+const VEH_PROF = { car: [-.22, -.06, .17, .30], suv: [-.27, -.14, .40, .47], van: [-.47, -.33, .48, .5] };
+const tint = (hex, a) => {
+  const n = parseInt(hex.slice(1), 16), t = a < 0 ? 0 : 255, k = Math.abs(a);
+  const c = [n >> 16, n >> 8 & 255, n & 255].map(v => Math.round(v + (t - v) * k));
+  return '#' + ((1 << 24) | (c[0] << 16) | (c[1] << 8) | c[2]).toString(16).slice(1);
+};
+function vehicleSvg(sh, w, h, paint) {
+  const P = paint || VEH_PAINT[sh], k = P.slice(1), x = -w / 2, y = -h / 2;
+  const PF = `fill="url(#vp${k})"`, GL = 'fill="url(#vglass)"';
+  const R = (rx, ry, rw, rh, ex) => `<rect x="${rx}" y="${ry}" width="${Math.max(0, rw)}" height="${Math.max(0, rh)}" ${ex}/>`;
+  const poly = (pts, ex) => `<polygon points="${pts.map(p => p.join(',')).join(' ')}" ${ex}/>`;
+  const line = (x1, y1, x2, y2, ex) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${ex}/>`;
+  const TIRE = 'fill="#1C1C1C"', LAMP = `fill="#FFF7DC" ${O}`, RED = 'fill="#C62828"';
+  let s = `<defs><linearGradient id="vp${k}" x1="0" x2="1"><stop offset="0" stop-color="${tint(P, -.4)}"/><stop offset=".2" stop-color="${P}"/><stop offset=".5" stop-color="${tint(P, .28)}"/><stop offset=".8" stop-color="${P}"/><stop offset="1" stop-color="${tint(P, -.4)}"/></linearGradient><linearGradient id="vglass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5E6E80"/><stop offset=".5" stop-color="#28313B"/><stop offset="1" stop-color="#161B21"/></linearGradient></defs>`;
+  if (VEH_PROF[sh]) {
+    const [a, b, c, e] = VEH_PROF[sh].map(f => f * h), ww = w * .13, wl = h * .14;
+    for (const yy of [sh === 'van' ? -h * .36 : -h * .32, h * .3]) for (const sx of [-1, 1]) s += R(sx < 0 ? x - 1.5 : -x - ww + 1.5, yy - wl / 2, ww, wl, `rx="3" ${TIRE}`);
+    for (const sx of [-1, 1]) s += `<ellipse cx="${sx * w * .535}" cy="${a + h * .015}" rx="${w * .05}" ry="${h * .016}" ${PF} ${O}/>`;
+    s += R(x, y, w, h, `rx="${w * .2}" ry="${h * .075}" ${PF} ${O}`);
+    for (const sx of [-1, 1]) {
+      s += R(sx * w * .3 - w * .1, y + h * .008, w * .2, h * .028, `rx="${h * .01}" ${LAMP}`);
+      s += R(sx * w * .32 - w * .09, -y - h * .03, w * .18, h * .022, `rx="${h * .008}" ${RED} ${O}`);
+      if (a - y > h * .1) s += line(sx * w * .16, y + h * .06, sx * w * .2, a - h * .012, HL(.4));
+    }
+    const cw = w * .4, cw2 = w * .36;
+    for (const sx of [-1, 1]) s += poly([[sx * cw, a + h * .01], [sx * w * .445, a + h * .03], [sx * w * .445, e - h * .03], [sx * cw, e - h * .01]], GL);
+    s += poly([[-cw, a], [cw, a], [cw2, b], [-cw2, b]], `${GL} ${O}`);
+    s += R(-cw2, b, cw2 * 2, c - b, `rx="${w * .06}" ${PF} ${O}`);
+    s += R(-cw2 * .72, b + (c - b) * .1, cw2 * 1.44, (c - b) * .8, `rx="${w * .05}" ${HL(.3)}`);
+    if (e - c > 2) s += poly([[-cw2, c], [cw2, c], [cw * .97, e], [-cw * .97, e]], `${GL} ${O}`);
+    if (sh === 'suv') for (const sx of [-1, 1]) s += line(sx * cw2 * .82, b + h * .02, sx * cw2 * .82, c - h * .02, 'stroke="#C9CDD1" stroke-width="2.4" stroke-linecap="round"');
+    if (sh === 'van') for (let i = 1; i < 6; i++) { const yy = b + (c - b) * i / 6; s += line(-cw2 * .9, yy, cw2 * .9, yy, 'stroke="#000" stroke-opacity=".13" stroke-width="1" vector-effect="non-scaling-stroke"'); }
+    return SH(s);
+  }
+  if (sh === 'moto') {
+    const wt = w * .17;
+    s += R(-wt / 2, y, wt, h * .27, `rx="${wt / 2}" ${TIRE}`) + R(-wt * .6, y + h * .71, wt * 1.2, h * .29, `rx="${wt * .6}" ${TIRE}`);
+    s += R(-w * .09, y + h * .05, w * .18, h * .15, `rx="${w * .08}" ${PF} ${O}`);
+    s += R(-w * .3, y + h * .44, w * .6, h * .13, `rx="${w * .06}" fill="url(#dk-dark)" ${O}`);
+    s += R(w * .19, y + h * .5, w * .11, h * .38, `rx="${w * .05}" fill="url(#dk-metal)" ${O}`);
+    s += `<ellipse cy="${y + h * .4}" rx="${w * .25}" ry="${h * .1}" ${PF} ${O}/><ellipse cx="${-w * .07}" cy="${y + h * .38}" rx="${w * .06}" ry="${h * .05}" fill="#fff" fill-opacity=".3"/>`;
+    s += R(-w * .15, y + h * .49, w * .3, h * .24, `rx="${w * .12}" fill="#2A2A2A" ${O}`);
+    s += `<path d="M${-w * .13} ${y + h * .72} L${w * .13} ${y + h * .72} L${w * .07} ${y + h * .88} L${-w * .07} ${y + h * .88}Z" ${PF} ${O}/>` + R(-w * .07, y + h * .87, w * .14, h * .02, `rx="1" ${RED}`);
+    s += line(-w * .42, y + h * .27, w * .42, y + h * .27, 'stroke="#2B2B2B" stroke-width="3" stroke-linecap="round"');
+    for (const sx of [-1, 1]) s += R(sx * w * .42 - w * .07, y + h * .27 - 2.4, w * .14, 4.8, 'rx="2.4" fill="#111"') + `<circle cx="${sx * w * .3}" cy="${y + h * .22}" r="${w * .05}" fill="url(#dk-metal)" ${O}/>`;
+    s += `<circle cy="${y + h * .21}" r="${w * .09}" ${LAMP}/>`;
+    return SH(s);
+  }
+  if (sh === 'scooter') {
+    const wt = w * .17;
+    s += R(-wt / 2, y, wt, h * .2, `rx="${wt / 2}" ${TIRE}`) + R(-wt * .6, y + h * .8, wt * 1.2, h * .2, `rx="${wt * .6}" ${TIRE}`);
+    s += R(-w * .22, y + h * .28, w * .44, h * .24, `rx="${w * .08}" fill="url(#dk-dark)" ${O}`);
+    for (let i = 1; i < 5; i++) s += line(-w * .15, y + h * (.28 + .048 * i), w * .15, y + h * (.28 + .048 * i), 'stroke="#000" stroke-opacity=".35" stroke-width="1" vector-effect="non-scaling-stroke"');
+    s += R(-w * .3, y + h * .11, w * .6, h * .19, `rx="${w * .22}" ${PF} ${O}`);
+    s += R(-w * .3, y + h * .48, w * .6, h * .41, `rx="${w * .27}" ${PF} ${O}`);
+    s += R(-w * .2, y + h * .5, w * .4, h * .31, `rx="${w * .17}" fill="#3A2F28" ${O}`) + R(-w * .12, y + h * .54, w * .07, h * .2, 'rx="3" fill="#fff" fill-opacity=".14"');
+    s += R(-w * .13, y + h * .875, w * .26, h * .018, `rx="1" ${RED}`);
+    s += line(-w * .46, y + h * .16, w * .46, y + h * .16, 'stroke="#2B2B2B" stroke-width="3" stroke-linecap="round"');
+    for (const sx of [-1, 1]) s += R(sx * w * .45 - w * .08, y + h * .16 - 2.4, w * .16, 4.8, 'rx="2.4" fill="#111"') + `<circle cx="${sx * w * .3}" cy="${y + h * .12}" r="${w * .05}" fill="url(#dk-metal)" ${O}/>`;
+    s += `<ellipse cy="${y + h * .16}" rx="${w * .2}" ry="${h * .04}" ${PF} ${O}/><ellipse cy="${y + h * .115}" rx="${w * .1}" ry="${h * .018}" ${LAMP}/>`;
+    return SH(s);
+  }
+  // sepeda
+  s += R(-2, y, 4, h * .38, `rx="2" ${TIRE}`) + R(-2.2, y + h * .62, 4.4, h * .38, `rx="2.2" ${TIRE}`);
+  s += line(-w * .3, y + h * .58, w * .3, y + h * .58, 'stroke="#444" stroke-width="2" stroke-linecap="round"');
+  for (const sx of [-1, 1]) s += R(sx * w * .3 - w * .08, y + h * .58 - 2.5, w * .16, 5, 'rx="1.5" fill="#222"');
+  s += `<circle cx="${w * .1}" cy="${y + h * .58}" r="${w * .1}" fill="url(#dk-metal)" ${O}/>`;
+  s += line(0, y + h * .22, 0, y + h * .74, `stroke="${P}" stroke-width="5" stroke-linecap="round"`);
+  s += line(-w * .48, y + h * .22, w * .48, y + h * .22, 'stroke="#2B2B2B" stroke-width="3" stroke-linecap="round"');
+  for (const sx of [-1, 1]) s += R(sx * w * .46 - w * .08, y + h * .22 - 2.4, w * .16, 4.8, 'rx="2.4" fill="#111"');
+  s += R(-w * .09, y + h * .64, w * .18, h * .1, `rx="${w * .09}" fill="#222" ${O}`);
+  return SH(s);
+}
+function shapeSvg(sh, w, h, paint) {
+  if (VEH_PAINT[sh]) return vehicleSvg(sh, w, h, paint);
   const x = -w / 2, y = -h / 2, m = Math.min(w, h);
   const R = (rx, ry, rw, rh, ex = '') => `<rect x="${rx}" y="${ry}" width="${Math.max(0, rw)}" height="${Math.max(0, rh)}" ${ex}/>`;
   const L = (x1, y1, x2, y2, ex = O) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${ex}/>`;
@@ -775,7 +886,8 @@ function cameraSvg(rig, letter = 'A', body = 'fx30') {
   const badge = `<circle cx="0" cy="9" r="7" fill="${ACC}" ${O}/><text x="0" y="9.4" font-size="${letter.length > 1 ? 7 : 9}" font-weight="800" text-anchor="middle" dominant-baseline="central" fill="${INK}">${esc(letter)}</text>`;
   if (rig === 'drone') {
     const rot = (x, y) => `<line x1="0" y1="0" x2="${x}" y2="${y}" stroke="#2B2B2B" stroke-width="4" stroke-linecap="round"/><circle cx="${x}" cy="${y}" r="14" fill="#FFFFFF" fill-opacity=".35" stroke="${INK}" stroke-opacity=".45" stroke-width="1" vector-effect="non-scaling-stroke"/><ellipse cx="${x}" cy="${y}" rx="13" ry="2" fill="#555" transform="rotate(${x * y > 0 ? 35 : -35} ${x} ${y})"/><circle cx="${x}" cy="${y}" r="3" fill="url(#dk-dark)"/>`;
-    return `<g filter="url(#dk-sh)">${rot(-28, -28)}${rot(28, -28)}${rot(-28, 28)}${rot(28, 28)}<rect x="-11" y="-16" width="22" height="32" rx="7" fill="url(#dk-dark)" ${O}/><rect x="-8" y="-13" width="16" height="3" rx="1.5" fill="${ACC}"/><circle cx="0" cy="-19" r="5" fill="url(#dk-lens)" ${O}/>${badge}</g>`;
+    return `<g filter="url(#dk-sh)">${rot(-34, -34)}${rot(34, -34)}${rot(-34, 34)}${rot(34, 34)}<rect x="-16" y="-18" width="32" height="36" rx="8" fill="url(#dk-dark)" ${O}/></g>` +
+      `<g transform="scale(.82)">${fxBodySvg((BODIES[body] || BODIES.fx30)[2], badge)}</g>`;
   }
   return rigSvg(rig) + fxBodySvg((BODIES[body] || BODIES.fx30)[2], badge);
 }
@@ -978,7 +1090,7 @@ function renderItem(it, o) {
       break;
     }
     case 'furn': {
-      body = `<g transform="${tf}"><g class="hz">${shapeSvg(it.shape, it.w, it.h)}</g></g>`;
+      body = `<g transform="${tf}"><g class="hz">${shapeSvg(it.shape, it.w, it.h, it.paint)}</g></g>`;
       if (o.labels && Math.min(it.w, it.h) * o.Z > 28 && !['column', 'tv'].includes(it.shape)) lab = T(it.x, it.y, it.label, fs * .95);
       break;
     }
@@ -1102,6 +1214,7 @@ function renderOverlay() {
   }
   const sh = st.snapHint;
   if (sh && (st.drag || st.tool === 'measure' || (st.tool === 'wall' && st.chain))) {
+    if (sh.seg) h += `<line x1="${sh.seg[0].x}" y1="${sh.seg[0].y}" x2="${sh.seg[1].x}" y2="${sh.seg[1].y}" stroke="${ACC}" stroke-width="3" stroke-opacity=".7" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
     if (sh.pt) h += `<circle cx="${sh.pt.x}" cy="${sh.pt.y}" r="${7 * s}" fill="${ACC}" fill-opacity=".25" stroke="${ACC}" stroke-width="2" vector-effect="non-scaling-stroke" pointer-events="none"/><circle cx="${sh.pt.x}" cy="${sh.pt.y}" r="${2.5 * s}" fill="${ACC}" pointer-events="none"/>`;
     else {
       const G = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${ACC}" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
@@ -1124,7 +1237,10 @@ function render() {
   itemsG.innerHTML = sortByLayer(visibleItems(sc)).map(it => renderItem(it, o)).join('') + sunSvg(sc, V.z);
   overG.innerHTML = renderOverlay();
   updateStatus();
+  queue3D();
 }
+let q3 = 0;
+function queue3D() { if (window.DK3D && window.DK3D.isOpen()) { clearTimeout(q3); q3 = setTimeout(() => window.DK3D.refresh(), 90); } }
 const renderOverlayOnly = () => { overG.innerHTML = renderOverlay(); };
 const bgSvg = bg => `<image href="${bg.src}" x="${bg.x}" y="${bg.y}" width="${bg.w}" height="${bg.w * bg.ar}" opacity="${bg.opacity}" preserveAspectRatio="none" pointer-events="none"/>`;
 
@@ -1282,10 +1398,11 @@ const HINTS = {
   select: 'Klik untuk memilih · seret area kosong untuk memilih banyak · Spasi+seret untuk menggeser denah · roda mouse untuk zoom',
   room: 'Seret untuk menggambar ruangan · Shift = persegi · Alt = tanpa snap',
   wall: 'Klik titik awal, lalu klik tiap sudut · klik dua kali atau Esc untuk selesai · Shift = 45°',
-  measure: 'Seret untuk mengukur jarak · Enter untuk menyematkan hasil · Esc untuk menghapus',
+  measure: 'Seret untuk mengukur · hasil langsung tersimpan · menempel ke dinding & barang (tahan Alt untuk bebas)',
   text: 'Klik di denah untuk menambah teks',
   note: 'Klik di denah untuk menempel catatan',
   comment: 'Klik di denah untuk menyematkan komentar',
+  pan: 'Seret untuk menggeser denah ke mana saja · roda mouse untuk zoom · F atau V untuk kembali memilih',
   draw: 'Pena (P) · Panah (A) · Garis (L) · Kotak (R) · Elips (E) · Shift = lurus / persegi',
 };
 function updateHint(t) {
@@ -1321,7 +1438,7 @@ svg.addEventListener('pointerdown', e => {
   if (e.button !== 2) e.preventDefault();
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   const p = toPlan(e);
-  if (e.button === 1 || (e.button === 0 && st.space)) { e.preventDefault(); startPan(e); return; }
+  if (e.button === 1 || (e.button === 0 && (st.space || st.tool === 'pan'))) { e.preventDefault(); startPan(e); return; }
   if (e.button !== 0) return;
   const hEl = e.target.closest('[data-handle]');
   const iEl = e.target.closest('#items [data-id]');
@@ -1496,6 +1613,15 @@ window.addEventListener('pointermove', e => {
     }
     case 'measure': case 'line': {
       let b = snapP(p, e); b = e.shiftKey ? snap45(d.a, b) : d.kind === 'measure' ? axisLock(d.a, b, e) : b;
+      if (d.kind === 'measure' && !e.shiftKey && st.snapHint && st.snapHint.seg) {
+        const [s1, s2] = st.snapHint.seg, ang = Math.abs(deg(Math.atan2(p.y - d.a.y, p.x - d.a.x))) % 180;
+        const hz = ang < 8 || ang > 172, vt = Math.abs(ang - 90) < 8;
+        if (hz || vt) {
+          const ex = s2.x - s1.x, ey = s2.y - s1.y;
+          if (hz && Math.abs(ey) > .01) { const t = (d.a.y - s1.y) / ey; if (t >= 0 && t <= 1) { b = { x: r1(s1.x + ex * t), y: d.a.y }; st.snapHint.pt = b; } }
+          if (vt && Math.abs(ex) > .01) { const t = (d.a.x - s1.x) / ex; if (t >= 0 && t <= 1) { b = { x: d.a.x, y: r1(s1.y + ey * t) }; st.snapHint.pt = b; } }
+        }
+      }
       st.temp.x2 = b.x; st.temp.y2 = b.y; renderOverlayOnly(); return;
     }
     case 'pen': {
@@ -1533,8 +1659,11 @@ window.addEventListener('pointerup', e => {
       break;
     }
     case 'measure':
-      if (segLen(t) < 2) st.temp = null; else { t.done = true; updateHint(`Jarak ${fmtM(segLen(t))} · Enter untuk menyematkan · Esc untuk menghapus`); }
-      renderOverlayOnly(); break;
+      st.temp = null;
+      if (segLen(t) < 2) { renderOverlayOnly(); break; }
+      addItem({ type: 'measure', x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2 }, false);
+      updateHint(`Tersimpan: ${fmtM(segLen(t))} · ukur lagi, Ctrl+Z untuk batal, atau V lalu pilih ukuran untuk menghapus`);
+      break;
     case 'line':
       st.temp = null;
       if (segLen(t) > 3) addItem({ type: 'line', x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2, arrow: st.drawSub === 'arrow', color: st.drawColor }); else render();
@@ -1609,6 +1738,12 @@ const isTyping = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.ta
 document.addEventListener('keydown', e => {
   if (!$('#mProjects').hidden || !$('#mHelp').hidden) { if (e.key === 'Escape') closeModals(); return; }
   if (isTyping(e)) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (window.DK3D && window.DK3D.isOpen()) {
+    if (e.key === 'Escape' || e.key === '3') window.DK3D.close();
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.shiftKey ? redo() : undo(); e.preventDefault(); }
+    return;
+  }
+  if (e.key === '3' && !e.ctrlKey && !e.metaKey && !e.altKey) { const c = selItems().find(i => i.type === 'camera'); if (window.DK3D) window.DK3D.open(c && c.id); return; }
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), hasSel = st.sel.size > 0;
   if (e.code === 'Space') { if (!st.space) { st.space = true; stage.classList.add('panning'); } e.preventDefault(); return; }
   if (mod) {
@@ -1688,7 +1823,7 @@ document.addEventListener('keydown', e => {
     case 'c': setTool('comment'); break;
     case 'k': setPlacing(CAMERA_DEF); break;
     case 'd': if (hasSel) duplicateSel(); break;
-    case 'f': setTool('draw'); setDrawSub('pen'); break;
+    case 'f': setTool(st.tool === 'pan' ? 'select' : 'pan'); break;
     case 'j': toggle('fov'); break;
     case 'h': toggle('labels'); break;
     case 'g': toggle('grid'); break;
@@ -1742,6 +1877,7 @@ function propsFor(it) {
     h += Fm.row(Fm.num('X1', 'x1', it.x1), Fm.num('Y1', 'y1', it.y1)) + Fm.row(Fm.num('X2', 'x2', it.x2), Fm.num('Y2', 'y2', it.y2));
   }
   if (['room', 'furn', 'window', 'note', 'shape'].includes(Tp)) h += Fm.row(Fm.num('Lebar', 'w', it.w, { unit: 'cm', min: 1 }), Fm.num('Panjang', 'h', it.h, { unit: 'cm', min: 1 }));
+  if (Tp === 'furn' && VEH_PAINT[it.shape]) h += Fm.colors('paint', it.paint || VEH_PAINT[it.shape], VEH_COLORS);
   if (Tp === 'door') {
     h += Fm.row(Fm.num('Lebar', 'w', it.w, { unit: 'cm', min: 10 }), Fm.num('Tbl. dinding', 'h', it.h, { unit: 'cm', min: 1 }));
     const pres = it.sliding ? [120, 150, 180, 240, 300] : it.double ? [120, 140, 160, 180, 200] : [70, 80, 90, 100, 120];
@@ -1763,6 +1899,8 @@ function propsFor(it) {
     h += `<p class="lens-band"><i style="background:${lensBand(it.lens, it.sensor)[2]}"></i><b data-ro="band">${ro.band}</b><span>${LENS_BANDS.map(b => `<em style="--c:${b[2]}">${b[1]}</em>`).join('')}</span></p>`;
     h += Fm.ro('Sudut pandang', 'fov', ro.fov) + Fm.ro('Lebar frame 3 m', 'fw', ro.fw) + Fm.ro('Lebar di ujung', 'fw2', ro.fw2);
     h += `<p class="hint">Seret titik kuning di ujung kerucut untuk jarak. Tahan Shift sambil menyeret untuk mengubah sudut pandang.</p>`;
+    h += `<div class="sec">3D</div>` + Fm.row(Fm.num('Tinggi', 'elev', it.elev ?? CAM_ELEV[it.rig] ?? 150, { unit: 'cm', min: 0, step: 10 }), Fm.num('Tilt', 'tilt', it.tilt || 0, { unit: '°', step: 1 }));
+    h += `<div class="acts tight"><button data-act="view3d">Lihat dari kamera (3D)</button></div><p class="hint">Tilt + = mendongak, − = menunduk. Di tampilan kamera: seret untuk pan/tilt, roda mouse untuk ganti lensa.</p>`;
     h += `<div class="sec">Storyboard</div>` + (it.board ? `<img class="board" src="${it.board}" alt="Frame storyboard">` : '<p class="hint">Belum ada frame storyboard untuk shot ini.</p>') +
       `<div class="acts tight"><button data-act="board-up">${it.board ? 'Ganti frame' : 'Unggah frame'}</button>${it.board ? '<button data-act="board-del">Hapus frame</button>' : ''}</div>`;
     h += `<div class="sec">Gerakan kamera</div>` + pathButtons(it);
@@ -1774,6 +1912,7 @@ function propsFor(it) {
     h += Fm.row(Fm.num('Daya', 'watt', it.watt || 0, { unit: 'W', min: 0, step: 50 }), Fm.num('Suhu', 'kelvin', it.kelvin || 5600, { unit: 'K', min: 1000, step: 100 }));
     h += `<div class="chips">${[2700, 3200, 4300, 5600, 6500].map(kv => `<button class="chip${kv === +it.kelvin ? ' on' : ''}" data-kelvin="${kv}">${kv}K</button>`).join('')}</div>`;
     h += Fm.row(Fm.num('Sudut', 'angle', it.angle, { unit: '°', min: 0 }), Fm.num('Jangkauan', 'range', it.range, { unit: 'cm', min: 20, step: 10 }));
+    h += Fm.num('Tinggi (3D)', 'elev', it.elev ?? (it.kind === 'practical' ? 230 : it.kind === 'tube' || it.kind === 'mini' ? 120 : 210), { unit: 'cm', min: 0, step: 10 });
     h += Fm.num('Intensitas', 'dim', it.dim ?? 100, { unit: '%', min: 0 });
     h += `<p class="hint">Sudut 0° = cahaya menyebar ke segala arah. 3200K = tungsten (hangat), 5600K = daylight.</p>`;
     h += Fm.area('Catatan', 'notes', it.notes || '', 'mis. key light, pakai gel CTO ½ dan difusi 216');
@@ -1811,43 +1950,41 @@ function propsMulti(list) {
 function propsScene() {
   const sc = scene(), items = sc.items;
   let h = `<div class="ph"><span class="tag">Adegan ${proj.scenes.indexOf(sc) + 1}</span></div>`;
-  h += `<label class="f col"><span>Judul adegan (slug line)</span><input type="text" data-sk="name" value="${esc(sc.name)}" placeholder="INT. KAFE - MALAM"></label>`;
-  h += `<label class="f col"><span>Sinopsis</span><textarea data-sk="synopsis" rows="3" placeholder="Apa yang terjadi di adegan ini…">${esc(sc.synopsis || '')}</textarea></label>`;
+  h += `<input class="sc-title" type="text" data-sk="name" value="${esc(sc.name)}" placeholder="Judul adegan, mis. INT. KAFE - MALAM" aria-label="Judul adegan">`;
+  h += `<textarea class="sc-syn" data-sk="synopsis" rows="5" placeholder="Sinopsis singkat (opsional)…" aria-label="Sinopsis">${esc(sc.synopsis || '')}</textarea>`;
   const rooms = items.filter(i => i.type === 'room');
   const area = rooms.reduce((n, r) => n + roomArea(r), 0);
   const cnt = t => items.filter(i => i.type === t).length;
   const openC = items.filter(i => i.type === 'comment' && !i.done).length;
-  h += `<div class="sec">Ringkasan</div><div class="stats">
-    <div class="stat acc"><b>${cnt('camera')}</b><span>Kamera / shot</span></div>
-    <div class="stat"><b>${items.filter(i => i.type === 'person' && i.role !== 'crew').length}</b><span>Aktor</span></div>
-    <div class="stat"><b>${cnt('light')}</b><span>Lampu</span></div>
-    <div class="stat"><b>${openC}</b><span>Komentar terbuka</span></div></div>
-    <p class="hint">Luas set: ${fmtM2(area)} (${rooms.length} ruangan)</p>`;
+  const pill = (n, l, acc) => `<span class="pill${acc ? ' acc' : ''}"><b>${n}</b> ${l}</span>`;
+  h += `<div class="pills">${pill(cnt('camera'), 'kamera', true)}${pill(items.filter(i => i.type === 'person' && i.role !== 'crew').length, 'aktor')}${pill(cnt('light'), 'lampu')}${openC ? pill(openC, 'komentar') : ''}${rooms.length ? `<span class="pill">${fmtM2(area)}</span>` : ''}</div>`;
+  const fold = (key, title, note, body) => `<details class="fold" data-fold="${key}"${st.openFold.has(key) ? ' open' : ''}><summary><span>${title}</span>${note ? `<em>${note}</em>` : ''}</summary><div class="fold-b">${body}</div></details>`;
   {
     const sv = sunDefaults(sc);
-    h += `<div class="sec">Lokasi &amp; matahari</div>
+    h += fold('sun', 'Matahari &amp; lokasi', `${esc((CITIES[sv.city] || [''])[0])} · ${sv.time}`, `
       <label class="chk"><input type="checkbox" data-sun="on"${sv.on ? ' checked' : ''}><span>Tampilkan arah matahari di denah</span></label>
       <label class="f"><span>Kota</span><select data-sun="city">${Object.entries(CITIES).map(([key, v]) => `<option value="${key}"${key === sv.city ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></label>
       <label class="f"><span>Tanggal</span><input type="date" data-sun="date" value="${sv.date}"></label>
       ${Fm.row(`<label class="f"><span>Jam</span><input type="time" data-sun="time" value="${sv.time}"></label>`, `<label class="f"><span>Utara</span><input type="number" data-sun="north" value="${sv.north}"><em>°</em></label>`)}
-      <div id="sunbox">${sunBoxHtml(sc)}</div>`;
+      <div id="sunbox">${sunBoxHtml(sc)}</div>`);
   }
-  h += `<div class="sec">Gambar latar</div>`;
+  let bgh = '';
   if (sc.bg) {
-    h += `<label class="f"><span>Lebar asli</span><input type="number" data-bk="w" value="${r1(sc.bg.w / 100)}" step="0.1" min="0.1"><em>m</em></label>
+    bgh = `<label class="f"><span>Lebar asli</span><input type="number" data-bk="w" value="${r1(sc.bg.w / 100)}" step="0.1" min="0.1"><em>m</em></label>
       ${Fm.row(`<label class="f"><span>X</span><input type="number" data-bk="x" value="${r1(sc.bg.x)}"><em>cm</em></label>`, `<label class="f"><span>Y</span><input type="number" data-bk="y" value="${r1(sc.bg.y)}"><em>cm</em></label>`)}
       <label class="f"><span>Transparansi</span><input type="range" data-bk="opacity" min="0.05" max="1" step="0.05" value="${sc.bg.opacity}"></label>
       <div class="acts" style="margin-top:4px"><button data-act="bg-up">Ganti gambar</button><button data-act="bg-del" class="danger">Hapus latar</button></div>`;
   } else {
-    h += `<button class="btn-line" data-act="bg-up">Unggah denah lama / foto lokasi</button><p class="hint">Jiplak gambar denah atau foto dari atas, lalu atur lebar aslinya (meter) agar skalanya pas.</p>`;
+    bgh = `<button class="btn-line" data-act="bg-up">Unggah denah lama / foto lokasi</button><p class="hint">Jiplak gambar denah atau foto dari atas, lalu atur lebar aslinya (meter) agar skalanya pas.</p>`;
   }
-  h += `<div class="sec">Tampilkan</div>` + Object.entries(CAT_LABELS).map(([c, l]) => `<label class="chk"><input type="checkbox" data-vis="${c}"${st.hidden.has(c) ? '' : ' checked'}><span>${l}</span></label>`).join('');
+  h += fold('bg', 'Gambar latar', sc.bg ? 'ada' : '', bgh);
+  h += fold('vis', 'Tampilkan', st.hidden.size ? `${st.hidden.size} disembunyikan` : '', Object.entries(CAT_LABELS).map(([c, l]) => `<label class="chk"><input type="checkbox" data-vis="${c}"${st.hidden.has(c) ? '' : ' checked'}><span>${l}</span></label>`).join(''));
   const cn = commentNums(sc);
-  h += `<div class="sec">Daftar objek (${items.length})</div>`;
-  h += items.length ? `<ul class="objlist">${sortByLayer(items).reverse().map(i => {
+  h += fold('list', 'Daftar objek', String(items.length), items.length ? `<ul class="objlist">${sortByLayer(items).reverse().map(i => {
     const name = i.type === 'comment' ? `#${cn[i.id]} ${i.text || '(kosong)'}` : (i.label || i.text || TYPE_NAMES[i.type]);
     return `<li data-pick="${i.id}" class="${i.type === 'comment' && i.done ? 'done' : ''}"><i>${TYPE_NAMES[i.type]}</i><span>${esc(String(name).split('\n')[0])}</span></li>`;
-  }).join('')}</ul>` : `<p class="hint">Belum ada objek. Gambar set dengan <b>Ruangan (R)</b>, lalu taruh kamera (K), lampu dan aktor dari pustaka.</p>`;
+  }).join('')}</ul>` : `<p class="hint">Belum ada objek. Gambar set dengan <b>Ruangan (R)</b>, lalu taruh kamera (K), lampu dan aktor dari pustaka.</p>`);
+  if (!items.length) h += `<p class="hint start">Mulai: gambar <b>Ruangan (R)</b>, lalu taruh <b>Kamera (K)</b>, lampu dan aktor dari pustaka.</p>`;
   return h;
 }
 function renderProps() {
@@ -1924,6 +2061,7 @@ propsEl.addEventListener('click', e => {
     case 'path-del': snapshot(); it.path = []; changed(); break;
     case 'board-up': st.boardFor = it.id; $('#fileBoard').click(); break;
     case 'board-del': snapshot(); it.board = null; changed(); break;
+    case 'view3d': if (window.DK3D) window.DK3D.open(it.id); break;
     case 'bg-del': if (confirm('Hapus gambar latar dari adegan ini?')) { scene().bg = null; changed(); } break;
   }
 });
@@ -1967,8 +2105,20 @@ $('#fileBg').addEventListener('change', e => {
 
 // ============ Denah / lantai (scene) ============
 function renderScenes() {
-  $('#scenes').innerHTML = proj.scenes.map((s, i) => `<li class="${s.id === proj.active ? 'on' : ''}" data-scene="${s.id}" title="Klik dua kali untuk mengganti nama"><span class="num">${i + 1}</span><span class="nm">${esc(s.name)}</span><span class="cnt">${s.items.length}</span><button data-sact="up" title="Pindah ke atas">↑</button><button data-sact="dup" title="Duplikat">⧉</button><button data-sact="del" title="Hapus">✕</button></li>`).join('');
+  renderSceneTabs();
+  $('#scenes').innerHTML = proj.scenes.map((s, i) => `<li class="${s.id === proj.active ? 'on' : ''}" data-scene="${s.id}" title="Klik dua kali untuk mengganti nama"><span class="num">${i + 1}</span><span class="nm">${esc(s.name)}</span><span class="cnt">${s.items.length}</span><button data-sact="up" title="Pindah ke atas"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button><button data-sact="dup" title="Duplikat"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button><button data-sact="del" title="Hapus"><svg class="lu" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button></li>`).join('');
 }
+const shortScene = n => String(n || '').replace(/^\s*adegan\s*\d+\s*[—–-]\s*/i, '') || n || 'Tanpa judul';
+function renderSceneTabs() {
+  const i = proj.scenes.findIndex(s => s.id === proj.active), s = proj.scenes[i];
+  $('#sceneTabs').innerHTML = `<button class="stab on" data-stab="${s.id}" title="${esc(s.name)} · klik untuk lihat semua adegan, klik dua kali untuk ganti nama"><b>${i + 1}</b><span>${esc(shortScene(s.name))}</span><em>${proj.scenes.length > 1 ? '/' + proj.scenes.length : ''}</em><svg class="lu chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg></button>`;
+}
+$('#sceneTabs').addEventListener('click', e => { e.stopPropagation(); const h = $('#scenesMenu').hidden; closeMenus(); $('#scenesMenu').hidden = !h; });
+$('#sceneTabs').addEventListener('dblclick', e => {
+  const b = e.target.closest('[data-stab]'); if (!b) return;
+  if (b.dataset.stab !== proj.active) switchScene(b.dataset.stab);
+  st.sel.clear(); renderProps(); const el = $('[data-sk="name"]', propsEl); el.focus(); el.select();
+});
 function renderSceneCounts() {
   $$('#scenes li').forEach(li => { const s = proj.scenes.find(x => x.id === li.dataset.scene); if (s) $('.cnt', li).textContent = s.items.length; });
 }
@@ -1979,7 +2129,7 @@ function switchScene(id) {
 $('#scenes').addEventListener('click', e => {
   const li = e.target.closest('li'); if (!li) return;
   const id = li.dataset.scene, b = e.target.closest('[data-sact]');
-  if (!b) { if (id !== proj.active) switchScene(id); return; }
+  if (!b) { closeMenus(); if (id !== proj.active) switchScene(id); return; }
   const i = proj.scenes.findIndex(s => s.id === id);
   if (b.dataset.sact === 'dup') {
     const c = clone(proj.scenes[i]); c.id = uid(); c.name += ' (salinan)';
@@ -2000,9 +2150,10 @@ $('#scenes').addEventListener('dblclick', e => {
   const li = e.target.closest('li'); if (!li) return;
   if (li.dataset.scene !== proj.active) switchScene(li.dataset.scene);
   st.sel.clear(); renderProps();
-  const el = $('[data-sk="name"]', propsEl); el.focus(); el.select();
+  closeMenus(); const el = $('[data-sk="name"]', propsEl); el.focus(); el.select();
 });
 $('#addScene').addEventListener('click', () => {
+  closeMenus();
   const s = newScene('ADEGAN ' + (proj.scenes.length + 1) + ' — INT. LOKASI - SIANG');
   proj.scenes.push(s); switchScene(s.id); fit();
 });
@@ -2053,9 +2204,11 @@ $('#btnHelp').onclick = () => openModal('mHelp');
 $('#projectName').addEventListener('input', e => { proj.name = e.target.value || 'Proyek tanpa nama'; document.title = proj.name + ' — DenahKu'; scheduleSave(); });
 $('#projectName').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 
-function closeMenus() { $('#exportMenu').hidden = true; $('#viewMenu').hidden = true; }
+function closeMenus() { $('#exportMenu').hidden = true; $('#moreMenu').hidden = true; $('#scenesMenu').hidden = true; }
 $('#btnExport').addEventListener('click', e => { e.stopPropagation(); const h = $('#exportMenu').hidden; closeMenus(); $('#exportMenu').hidden = !h; });
-$('#btnView').addEventListener('click', e => { e.stopPropagation(); const h = $('#viewMenu').hidden; closeMenus(); $('#viewMenu').hidden = !h; });
+$('#btnMore').addEventListener('click', e => { e.stopPropagation(); const h = $('#moreMenu').hidden; closeMenus(); $('#moreMenu').hidden = !h; });
+$('#moreMenu').addEventListener('click', e => { if (e.target.closest('[data-toggle]')) e.stopPropagation(); });
+$('#btnProjects').addEventListener('click', closeMenus); $('#btnHelp').addEventListener('click', closeMenus);
 document.addEventListener('click', e => { if (!e.target.closest('.menu')) closeMenus(); if (!e.target.closest('#ctx')) hideCtx(); });
 $('#exportMenu').addEventListener('click', e => {
   const b = e.target.closest('[data-exp]'); if (!b) return;
@@ -2421,6 +2574,16 @@ function toast(msg) {
 }
 
 // ============ Mulai ============
+const CAM_ELEV = { tripod: 150, dolly: 130, gimbal: 150, handheld: 160, crane: 300, drone: 1200 };
+window.DK = {
+  items: () => visibleItems(),
+  corners: it => corners(it),
+  fovOf, lensBand, esc,
+  sensorName: sn => (SENSORS[sn] || SENSORS.s35).name,
+  patch(id, props) { const it = byId(id); if (!it) return; snapshot(); Object.assign(it, props); changed(); },
+  setBoard(id, url) { const it = byId(id); if (!it) return; snapshot(); it.board = url; st.sel = new Set([id]); changed(); toast('Frame disimpan ke storyboard ' + (it.shotNo || it.label)); },
+};
+propsEl.addEventListener('toggle', e => { const d = e.target; if (d.dataset && d.dataset.fold) d.open ? st.openFold.add(d.dataset.fold) : st.openFold.delete(d.dataset.fold); }, true);
 function init() {
   $("#svg defs").insertAdjacentHTML("beforeend", DEFS_SVG);
   const q = new URLSearchParams(location.search);
