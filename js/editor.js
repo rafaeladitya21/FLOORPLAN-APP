@@ -23,8 +23,8 @@ const normDeg = a => ((a % 360) + 540) % 360 - 180;
 const ACC = '#F5A524', INK = '#0B0B0B', PAPER = '#FFFFFF';
 const SNAP = 10;
 const SENSORS = { s35: { name: 'Super 35', w: 24.89 }, ff: { name: 'Full Frame', w: 36 }, m43: { name: 'Micro 4/3', w: 17.3 } };
-// Bodi kamera: [nama, sensor, label singkat]. 'generic' = ikon kamera lama.
-const BODIES = { fx30: ['Sony FX30', 's35', 'FX30'], fx3: ['Sony FX3', 'ff', 'FX3'], generic: ['Kamera umum', null, ''] };
+// Bodi kamera: [nama, sensor, label singkat]
+const BODIES = { fx30: ['Sony FX30', 's35', 'FX30'], fx3: ['Sony FX3', 'ff', 'FX3'] };
 const bodyOf = it => BODIES[it.body] ? it.body : 'fx30';
 const sensorW = sn => (SENSORS[sn] || SENSORS.s35).w;
 const fovOf = (f, sn) => deg(2 * Math.atan(sensorW(sn) / (2 * f)));
@@ -777,18 +777,7 @@ function cameraSvg(rig, letter = 'A', body = 'fx30') {
     const rot = (x, y) => `<line x1="0" y1="0" x2="${x}" y2="${y}" stroke="#2B2B2B" stroke-width="4" stroke-linecap="round"/><circle cx="${x}" cy="${y}" r="14" fill="#FFFFFF" fill-opacity=".35" stroke="${INK}" stroke-opacity=".45" stroke-width="1" vector-effect="non-scaling-stroke"/><ellipse cx="${x}" cy="${y}" rx="13" ry="2" fill="#555" transform="rotate(${x * y > 0 ? 35 : -35} ${x} ${y})"/><circle cx="${x}" cy="${y}" r="3" fill="url(#dk-dark)"/>`;
     return `<g filter="url(#dk-sh)">${rot(-28, -28)}${rot(28, -28)}${rot(-28, 28)}${rot(28, 28)}<rect x="-11" y="-16" width="22" height="32" rx="7" fill="url(#dk-dark)" ${O}/><rect x="-8" y="-13" width="16" height="3" rx="1.5" fill="${ACC}"/><circle cx="0" cy="-19" r="5" fill="url(#dk-lens)" ${O}/>${badge}</g>`;
   }
-  if (BODIES[body] && body !== 'generic') return rigSvg(rig) + fxBodySvg(BODIES[body][2], badge);
-  return rigSvg(rig) + `<g filter="url(#dk-sh)">` +
-    `<rect x="-9" y="25" width="18" height="11" rx="2" fill="#2B2B2B" ${O}/><rect x="-6" y="31" width="3" height="3" fill="${ACC}"/><rect x="-1.5" y="31" width="3" height="3" fill="${ACC}"/><rect x="3" y="31" width="3" height="3" fill="${ACC}" fill-opacity=".35"/>` +
-    `<rect x="-18" y="12" width="7" height="13" rx="2.5" fill="#2B2B2B" ${O}/>` +
-    `<rect x="-11" y="-9" width="22" height="35" rx="3" fill="url(#dk-dark)" ${O}/>` +
-    `<rect x="-3" y="-7" width="6" height="26" rx="2" fill="url(#dk-cylL)" ${O}/>` +
-    `<g transform="rotate(-14 11 2)"><rect x="11" y="-3" width="15" height="11" rx="1.5" fill="#1A1A1A" ${O}/><rect x="12.5" y="-1.5" width="12" height="8" fill="${ACC}" fill-opacity=".55"/><line x1="13" y1="-1" x2="18" y2="6" stroke="#FFFFFF" stroke-opacity=".7" stroke-width=".8"/></g>` +
-    `<rect x="-7.5" y="-31" width="15" height="23" rx="2" fill="url(#dk-cylL)" ${O}/>` +
-    `<rect x="-8.2" y="-27" width="16.4" height="3.2" fill="${ACC}"/><rect x="-8" y="-19" width="16" height="2.4" fill="#9A9A9A"/>` +
-    `<path d="M-10 -31 L-19 -44 L19 -44 L10 -31Z" fill="url(#dk-dark)" ${O}/><line x1="-18" y1="-43" x2="18" y2="-43" stroke="#FFFFFF" stroke-opacity=".3" stroke-width="1" vector-effect="non-scaling-stroke"/>` +
-    `<ellipse cx="0" cy="-33" rx="6.5" ry="2.3" fill="url(#dk-lens)"/><ellipse cx="-2" cy="-33.6" rx="2" ry=".7" fill="#FFFFFF" fill-opacity=".8"/>` +
-    badge + `</g>`;
+  return rigSvg(rig) + fxBodySvg((BODIES[body] || BODIES.fx30)[2], badge);
 }
 function cobSvg(mod) {
   let m = '';
@@ -1879,7 +1868,7 @@ function setProp(it, k, v) {
   if (k === 'len') { const L = segLen(it) || 1, f = v / L; it.x2 = r1(it.x1 + (it.x2 - it.x1) * f); it.y2 = r1(it.y1 + (it.y2 - it.y1) * f); return; }
   if (k === 'rot') v = ((v % 360) + 360) % 360;
   if (k === 'mod' && MODIFIERS[v]) it.angle = MODIFIERS[v][1];
-  if (k === 'body' && BODIES[v] && BODIES[v][1]) it.sensor = BODIES[v][1];
+  if (k === 'body' && BODIES[v]) it.sensor = BODIES[v][1];
   if (['w', 'h', 'range', 'size', 'lens'].includes(k) && !(v > 0)) return;
   it[k] = v;
 }
@@ -2326,6 +2315,7 @@ function migrate(p) {
     if (it.type === 'camera') {
       if (!it.rig) it.rig = 'tripod';
       if (!it.sensor) it.sensor = 's35';
+      if (!BODIES[it.body]) it.body = 'fx30';
       if (!it.shot) it.shot = 'MS';
       if (!it.move) it.move = 'Statis';
       if (!it.path) it.path = [];
