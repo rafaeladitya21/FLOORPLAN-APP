@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor — DenahKu</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/editor.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a href="index.html" class="brand" title="Kembali ke beranda">Denah<span>Ku</span></a>
+  <button class="tb-btn" id="btnProjects" title="Proyek ( / )">
+    <svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z"/></svg> Proyek
+  </button>
+  <input id="projectName" class="proj-name" spellcheck="false" aria-label="Nama proyek">
+  <span id="saveState" class="save-state">Tersimpan</span>
+
+  <div class="tb-group">
+    <button class="tb-icon" id="btnUndo" title="Batalkan (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
+    <button class="tb-icon" id="btnRedo" title="Ulangi (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button>
+  </div>
+
+  <div class="tb-group toggles">
+    <div class="menu">
+      <button class="tb-btn" id="btnView" title="Opsi tampilan">
+        <svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg> Tampilan ▾
+      </button>
+      <div class="menu-pop view-pop" id="viewMenu" hidden>
+        <button class="vt on" data-toggle="grid" title="Grid (G)">Grid <kbd>G</kbd></button>
+        <button class="vt on" data-toggle="snap" title="Snap ke grid (tahan Alt untuk mematikan sementara)">Snap <kbd>Alt</kbd></button>
+        <button class="vt on" data-toggle="fov" title="Jangkauan kamera &amp; lampu (J)">Jangkauan <kbd>J</kbd></button>
+        <button class="vt on" data-toggle="labels" title="Label (H)">Label <kbd>H</kbd></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="tb-group">
+    <button class="tb-icon" id="btnZoomOut" title="Perkecil (-)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <span id="zoomPct" class="zoom-pct">100%</span>
+    <button class="tb-icon" id="btnZoomIn" title="Perbesar (+)"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+    <button class="tb-btn" id="btnFit" title="Pas ke layar (0)">Pas</button>
+  </div>
+
+  <div class="tb-spacer"></div>
+
+  <div class="menu">
+    <button class="btn-accent" id="btnExport">Ekspor ▾</button>
+    <div class="menu-pop" id="exportMenu" hidden>
+      <button data-exp="pdf">PDF — adegan ini</button>
+      <button data-exp="pdfall">PDF — semua adegan (shooting script)</button>
+      <button data-exp="png">Gambar PNG</button>
+      <button data-exp="svg">Gambar SVG</button>
+      <hr>
+      <button data-exp="shots">Daftar shot (CSV / Excel)</button>
+      <button data-exp="csv">Daftar semua item (CSV / Excel)</button>
+      <hr>
+      <button data-exp="script">Impor naskah (.fountain / .fdx / .txt)</button>
+      <hr>
+      <button data-exp="json">Cadangkan proyek (.json)</button>
+      <button data-exp="import">Impor proyek (.json)</button>
+    </div>
+  </div>
+  <button class="tb-icon help" id="btnHelp" title="Pintasan keyboard (?)">?</button>
+</header>
+
+<div class="main">
+  <aside class="left">
+    <nav class="tools" id="tools">
+      <button data-tool="select" class="on" title="Pilih (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 7-6 2-2 6z"/></svg><span>Pilih</span></button>
+      <button data-tool="room" title="Ruangan (R)"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z" stroke-width="3"/></svg><span>Ruangan</span></button>
+      <button data-tool="wall" title="Dinding (W)"><svg viewBox="0 0 24 24"><path d="M3 18L21 6" stroke-width="3.5"/></svg><span>Dinding</span></button>
+      <button data-tool="measure" title="Ukur (M)"><svg viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg><span>Ukur</span></button>
+      <button data-place="camera" title="Kamera film (K)"><svg viewBox="0 0 24 24"><path d="M3 7h12v10H3z"/><path d="M15 10l6-3v10l-6-3"/></svg><span>Kamera</span></button>
+      <button data-tool="text" title="Teks (T)"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14"/></svg><span>Teks</span></button>
+      <button data-tool="note" title="Catatan tempel (N)"><svg viewBox="0 0 24 24"><path d="M4 4h16v11l-5 5H4z"/><path d="M15 20v-5h5"/></svg><span>Catatan</span></button>
+      <button data-tool="draw" title="Gambar bebas (F)"><svg viewBox="0 0 24 24"><path d="M4 20l4-1L19 8l-3-3L5 16z"/></svg><span>Gambar</span></button>
+      <button data-tool="comment" title="Komentar (C)"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Komentar</span></button>
+    </nav>
+    <div class="library">
+      <div class="subtools" id="drawSub" hidden>
+        <div class="lib-title">Alat gambar</div>
+        <div class="seg">
+          <button data-sub="pen" class="on" title="Pena (P)">Pena</button>
+          <button data-sub="arrow" title="Panah (A)">Panah</button>
+          <button data-sub="line" title="Garis (L)">Garis</button>
+          <button data-sub="rect" title="Kotak (R)">Kotak</button>
+          <button data-sub="ellipse" title="Elips (E)">Elips</button>
+        </div>
+        <div class="seg colors">
+          <button data-dcolor="#0B0B0B" class="on" style="--c:#0B0B0B" title="Hitam"></button>
+          <button data-dcolor="#F5A524" style="--c:#F5A524" title="Kuning"></button>
+        </div>
+      </div>
+      <div class="lib-title">Pustaka objek <small>ukuran nyata</small></div>
+      <input type="search" id="libSearch" class="lib-search" placeholder="Cari: kamera, fresnel, dolly…">
+      <div class="lib-tabs" id="libTabs"></div>
+      <div class="lib-items" id="libItems"></div>
+      <p class="lib-hint">Klik objek untuk menaruhnya di tengah layar, atau seret ke posisi yang diinginkan.</p>
+    </div>
+  </aside>
+
+  <section class="stage" id="stage">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="gMinor" width="50" height="50" patternUnits="userSpaceOnUse">
+          <path id="gMinorPath" class="gridline" d="M50 0H0V50" fill="none" stroke="#0B0B0B" stroke-opacity=".07"/>
+        </pattern>
+        <pattern id="gMajor" width="100" height="100" patternUnits="userSpaceOnUse">
+          <rect width="100" height="100" fill="url(#gMinor)"/>
+          <path class="gridline" d="M100 0H0V100" fill="none" stroke="#0B0B0B" stroke-opacity=".14"/>
+        </pattern>
+      </defs>
+      <g id="world">
+        <g id="bgLayer"></g>
+        <rect id="gridRect" fill="url(#gMajor)" pointer-events="none"/>
+        <g id="items"></g>
+        <g id="overlay"></g>
+      </g>
+    </svg>
+    <div class="scalebar" id="scalebar"><i></i><span></span></div>
+    <div class="ctx" id="ctx" hidden></div>
+  </section>
+
+  <aside class="right">
+    <div class="panel props" id="props"></div>
+    <div class="panel scenes">
+      <div class="panel-h">Adegan <button id="addScene" class="mini" title="Tambah adegan">+ Tambah</button></div>
+      <ul id="scenes"></ul>
+      <p class="hint">↑ / ↓ untuk pindah adegan (saat tidak ada yang dipilih). Impor naskah lewat menu Ekspor.</p>
+    </div>
+  </aside>
+</div>
+
+<footer class="statusbar">
+  <span id="stCoords">X 0,00 m · Y 0,00 m</span>
+  <span id="stHint" class="st-hint"></span>
+  <span id="stCount"></span>
+</footer>
+
+<!-- Modal proyek -->
+<div class="modal" id="mProjects" hidden>
+  <div class="modal-box">
+    <div class="modal-h"><h2>Proyek Anda</h2><button class="x" data-close>✕</button></div>
+    <div class="proj-new">
+      <input id="newProjName" placeholder="Nama proyek baru, mis. Film Pendek “Senja di Malioboro”">
+      <button class="btn-accent" id="btnNewProj">+ Proyek baru</button>
+    </div>
+    <input type="search" id="projSearch" class="lib-search" placeholder="Cari proyek…">
+    <ul class="proj-list" id="projList"></ul>
+    <p class="hint">Semua proyek disimpan otomatis di browser perangkat ini dan bisa dipakai tanpa internet. Gunakan <b>Ekspor → Cadangkan proyek</b> untuk memindahkan ke perangkat lain.</p>
+  </div>
+</div>
+
+<!-- Modal bantuan -->
+<div class="modal" id="mHelp" hidden>
+  <div class="modal-box wide">
+    <div class="modal-h"><h2>Pintasan keyboard</h2><button class="x" data-close>✕</button></div>
+    <div class="keys">
+      <div>
+        <h3>Umum</h3>
+        <p><kbd>Ctrl</kbd>+<kbd>Z</kbd> Batalkan</p>
+        <p><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> Ulangi</p>
+        <p><kbd>Esc</kbd> Batal / keluar alat / lepas pilihan</p>
+        <p><kbd>J</kbd> Tampilkan/sembunyikan jangkauan kamera</p>
+        <p><kbd>H</kbd> Tampilkan/sembunyikan label</p>
+        <p><kbd>G</kbd> Grid · <kbd>0</kbd> Pas ke layar · <kbd>+</kbd>/<kbd>-</kbd> Zoom</p>
+        <p><kbd>↑</kbd>/<kbd>↓</kbd> Adegan sebelumnya/berikutnya</p>
+        <p><kbd>←</kbd>/<kbd>→</kbd> Tab pustaka sebelumnya/berikutnya</p>
+        <p><kbd>Spasi</kbd>+seret, klik tengah, atau <kbd>Alt</kbd>+seret: geser denah</p>
+        <p><kbd>/</kbd> Cari proyek</p>
+      </div>
+      <div>
+        <h3>Objek terpilih</h3>
+        <p><kbd>Delete</kbd> / <kbd>Backspace</kbd> Hapus</p>
+        <p><kbd>D</kbd> Duplikat</p>
+        <p><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> Salin / tempel (juga ke adegan lain)</p>
+        <p><kbd>Ctrl</kbd>+<kbd>A</kbd> Pilih semua</p>
+        <p>Panah: geser · <kbd>Shift</kbd>+panah: langkah besar</p>
+        <p><kbd>Shift</kbd>+klik: tambah/kurangi pilihan</p>
+        <p><kbd>S</kbd>+seret: kotak pilihan</p>
+        <p><kbd>Shift</kbd>+putar: kelipatan 15°</p>
+        <p>Kamera: seret titik ujung = jarak, <kbd>Shift</kbd>+seret = sudut pandang</p>
+        <p>Gerakan aktor/kamera: pilih objek → <b>+ Tambah gerakan</b> → klik titik-titik</p>
+        <p><kbd>Ctrl</kbd>+<kbd>G</kbd> Kelompokkan · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> Pisahkan</p>
+        <p><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> Kunci / buka kunci</p>
+        <p><kbd>Enter</kbd> Ubah teks / catatan terpilih</p>
+      </div>
+      <div>
+        <h3>Alat</h3>
+        <p><kbd>V</kbd> Pilih · <kbd>F</kbd> Gambar bebas · <kbd>R</kbd> Ruangan · <kbd>W</kbd> Dinding</p>
+        <p><kbd>M</kbd> Ukur (<kbd>Enter</kbd> menyematkan hasil)</p>
+        <p><kbd>K</kbd> Kamera · <kbd>T</kbd> Teks · <kbd>N</kbd> Catatan · <kbd>C</kbd> Komentar</p>
+        <p>Di alat Gambar: <kbd>P</kbd> pena, <kbd>A</kbd> panah, <kbd>L</kbd> garis, <kbd>R</kbd> kotak, <kbd>E</kbd> elips</p>
+        <p><kbd>Shift</kbd> saat menggambar: persegi / sudut 45°</p>
+        <p><kbd>Alt</kbd> saat menggambar/menyeret: tanpa snap</p>
+        <h3>Rata &amp; jarak</h3>
+        <p><kbd>Alt</kbd>+<kbd>A</kbd>/<kbd>H</kbd>/<kbd>D</kbd> Rata kiri/tengah/kanan</p>
+        <p><kbd>Alt</kbd>+<kbd>W</kbd>/<kbd>V</kbd>/<kbd>S</kbd> Rata atas/tengah/bawah</p>
+        <p><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>/<kbd>V</kbd> Sebar horizontal/vertikal</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<input type="file" id="fileBg" accept="image/*" hidden>
+<input type="file" id="fileJson" accept=".json,application/json" hidden>
+<input type="file" id="fileBoard" accept="image/*" hidden>
+<input type="file" id="fileScript" accept=".fountain,.spmd,.txt,.fdx,.pdf" hidden>
+
+<script src="js/editor.js"></script>
+</body>
+</html>
